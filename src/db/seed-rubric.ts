@@ -5,7 +5,7 @@ import * as schema from './schema';
 
 async function seedRubric() {
   console.log('🌱 Starting Evaluation Rubric Seed...');
-  
+
   if (!process.env.DATABASE_URL) {
     throw new Error('DATABASE_URL is not set in environment variables');
   }

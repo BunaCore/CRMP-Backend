@@ -514,4 +514,34 @@ export class TasksRepository {
 
     return inserted;
   }
+
+  // ─── Get all tasks for a user across all projects ───────────────────────────
+  async findTasksByUser(userId: string) {
+    const assignee = this.assigneeAlias;
+
+    const rows = await this.drizzle.db
+      .select({
+        task: schema.tasks,
+        projectTitle: schema.projects.projectTitle,
+        assignee: {
+          id: assignee.id,
+          fullName: assignee.fullName,
+          avatarUrl: assignee.avatarUrl,
+        },
+      })
+      .from(schema.tasks)
+      .leftJoin(assignee, eq(schema.tasks.assigneeId, assignee.id))
+      .innerJoin(schema.projects, eq(schema.tasks.projectId, schema.projects.projectId))
+      .innerJoin(
+        schema.projectMembers,
+        eq(schema.tasks.projectId, schema.projectMembers.projectId),
+      )
+      .where(eq(schema.projectMembers.userId, userId))
+      .orderBy(schema.tasks.dueDate);
+
+    return rows.map((r) => ({
+      ...this.shapeTask({ task: r.task, assignee: r.assignee }),
+      projectTitle: r.projectTitle,
+    }));
+  }
 }

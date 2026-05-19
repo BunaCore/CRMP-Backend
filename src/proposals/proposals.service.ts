@@ -920,14 +920,14 @@ export class ProposalsService {
         name: rubric.name,
         phase: rubric.phase,
         type: rubric.type,
-        maxPoints: parseFloat(rubric.maxPoints as string),
+        maxPoints: parseFloat(rubric.maxPoints),
         awardedScores: scores
           .filter((s) => s.rubricId === rubric.id)
           .map((s) => ({
             id: s.id,
             studentId: s.studentId,
             evaluatorId: s.evaluatorId,
-            score: parseFloat(s.score as string),
+            score: parseFloat(s.score),
             feedback: s.feedback,
             projectId: s.projectId,
             updatedAt: s.updatedAt,

@@ -18,13 +18,16 @@ export class WorkspaceAccessService {
   ) {}
 
   async resolveProjectIdForWorkspace(workspaceId: string): Promise<string> {
-    const workspace = await this.documentsRepository.findWorkspaceById(workspaceId);
+    const workspace =
+      await this.documentsRepository.findWorkspaceById(workspaceId);
     if (!workspace) throw new NotFoundException('Workspace not found');
     return workspace.projectId;
   }
 
   async ensureWorkspaceMember(params: { workspaceId: string; userId: string }) {
-    const projectId = await this.resolveProjectIdForWorkspace(params.workspaceId);
+    const projectId = await this.resolveProjectIdForWorkspace(
+      params.workspaceId,
+    );
     const isMember = await this.projectsService.isUserMemberOfProject(
       params.userId,
       projectId,
@@ -46,4 +49,3 @@ export class WorkspaceAccessService {
     }
   }
 }
-

@@ -98,7 +98,9 @@ export class BudgetRepository {
     const disbursedMap = new Map(
       disbursedRows.map((r) => [r.projectId, r.totalDisbursed]),
     );
-    const activeMap = new Map(activeRequests.map((r) => [r.projectId, r.status]));
+    const activeMap = new Map(
+      activeRequests.map((r) => [r.projectId, r.status]),
+    );
 
     return piProjects.map((p) => ({
       projectId: p.projectId,
@@ -183,10 +185,7 @@ export class BudgetRepository {
             ),
           )
           .where(
-            eq(
-              schema.disbursementRequestItems.disbursementRequestId,
-              req.id,
-            ),
+            eq(schema.disbursementRequestItems.disbursementRequestId, req.id),
           );
 
         let clearanceFile: {
@@ -363,9 +362,7 @@ export class BudgetRepository {
       throw new NotFoundException('Disbursement request not found.');
     }
     if (request.requestedBy !== userId) {
-      throw new ForbiddenException(
-        'You are not the owner of this request.',
-      );
+      throw new ForbiddenException('You are not the owner of this request.');
     }
     if (request.status !== 'RETURNED') {
       throw new BadRequestException(
@@ -446,12 +443,7 @@ export class BudgetRepository {
       statusFilter && statusFilter.length > 0
         ? inArray(
             schema.disbursementRequests.status,
-            statusFilter as (
-              | 'PENDING'
-              | 'RETURNED'
-              | 'RESUBMITTED'
-              | 'PAID'
-            )[],
+            statusFilter as ('PENDING' | 'RETURNED' | 'RESUBMITTED' | 'PAID')[],
           )
         : undefined;
 
@@ -521,7 +513,7 @@ export class BudgetRepository {
           paidAt: row.paidAt,
           clearanceRequired: row.requestSequence > 1,
           clearanceFileId: row.clearanceFileId, // service enriches URL
-          clearanceDocumentUrl: null,            // populated by service
+          clearanceDocumentUrl: null, // populated by service
           bankTransactionId: row.bankTransactionId,
           financeFeedback: row.financeFeedback,
           items,
@@ -642,15 +634,15 @@ export class BudgetRepository {
       piName: row.piName,
       piEmail: row.piEmail,
       piPhone: row.piPhone,
-      piBankName: null,            // future: user_bank_details table
-      piBankAccountNumber: null,   // future: user_bank_details table
+      piBankName: null, // future: user_bank_details table
+      piBankAccountNumber: null, // future: user_bank_details table
       requestSequence: row.requestSequence,
       totalAmount: Number(row.totalAmount),
       status: row.status,
       submittedAt: row.submittedAt,
       clearanceRequired: row.requestSequence > 1,
       clearanceFileId: row.clearanceFileId, // service enriches URL
-      clearanceDocumentUrl: null,            // populated by service
+      clearanceDocumentUrl: null, // populated by service
       clearanceDocumentName,
       items,
       projectBudgetSummary: {
@@ -681,7 +673,8 @@ export class BudgetRepository {
       .where(eq(schema.disbursementRequests.id, requestId))
       .limit(1);
 
-    if (!request) throw new NotFoundException('Disbursement request not found.');
+    if (!request)
+      throw new NotFoundException('Disbursement request not found.');
 
     if (!['PENDING', 'RESUBMITTED'].includes(request.status)) {
       throw new BadRequestException(
@@ -813,5 +806,3 @@ export class BudgetRepository {
       .orderBy(schema.disbursementRequests.submittedAt);
   }
 }
-
-

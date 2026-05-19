@@ -25,6 +25,12 @@ import { CreateCommentDto } from './dto/create-comment.dto';
 export class TasksController {
   constructor(private readonly tasksService: TasksService) {}
 
+  // ─── GET /tasks/me ──────────────────────────────────────────────────────────
+  @Get('tasks/me')
+  async getMyTasks(@CurrentUser() user: AuthenticatedUser) {
+    return this.tasksService.getMyTasks(user.id);
+  }
+
   // ─── GET /projects/:projectId/tasks ───────────────────────────────────────
   @Get('projects/:projectId/tasks')
   async getTasks(

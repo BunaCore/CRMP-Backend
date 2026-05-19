@@ -25,7 +25,6 @@ import { AiModule } from './ai/ai.module';
 import { TasksModule } from './tasks/tasks.module';
 import { BudgetModule } from './budget/budget.module';
 
-
 @Module({
   imports: [
     ConfigModule.forRoot({

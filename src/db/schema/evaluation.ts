@@ -66,8 +66,6 @@ export const evaluationScores = pgTable(
   },
 );
 
-
-
 // Table 1: evaluation_rubrics (Your Rulebook) This table holds your static caps and limits. It separates criteria into PROPOSAL vs PROJECT phases.
 
 // Advisor (Max 20 pts) -> Phase: PROPOSAL/PROJECT
