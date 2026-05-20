@@ -370,7 +370,7 @@ export class DocumentsService {
     }
 
     const markdown = this.markdownConverter.tiptapToMarkdown(
-      document.currentContent as any,
+      document.currentContent,
     );
     return { markdown, workspaceName: workspace.name };
   }

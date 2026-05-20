@@ -1,15 +1,7 @@
 import { Injectable } from '@nestjs/common';
 import { DrizzleService } from 'src/db/db.service';
 import * as schema from 'src/db/schema';
-import {
-  eq,
-  and,
-  sql,
-  gte,
-  lte,
-  desc,
-  count,
-} from 'drizzle-orm';
+import { eq, and, sql, gte, lte, desc, count } from 'drizzle-orm';
 import { alias } from 'drizzle-orm/pg-core';
 
 // ─── Helper: derive initials from a full name ───────────────────────────────
@@ -59,7 +51,11 @@ export class TasksRepository {
   // ─── Shape a raw DB row into the canonical Task response object ────────────
   private shapeTask(row: {
     task: typeof schema.tasks.$inferSelect;
-    assignee: { id: string | null; fullName: string | null; avatarUrl: string | null } | null;
+    assignee: {
+      id: string | null;
+      fullName: string | null;
+      avatarUrl: string | null;
+    } | null;
   }) {
     const { task, assignee } = row;
     return {
@@ -72,7 +68,9 @@ export class TasksRepository {
       priority: task.priority,
       assigneeId: task.assigneeId ?? null,
       assigneeName: assignee?.fullName ?? null,
-      assigneeInitials: assignee?.fullName ? toInitials(assignee.fullName) : null,
+      assigneeInitials: assignee?.fullName
+        ? toInitials(assignee.fullName)
+        : null,
       assigneeAvatarUrl: assignee?.avatarUrl ?? null,
       dueDate: task.dueDate ?? null,
       createdAt: task.createdAt,
@@ -102,10 +100,20 @@ export class TasksRepository {
 
     const conditions = [eq(schema.tasks.projectId, projectId)];
     if (filters.status) {
-      conditions.push(eq(schema.tasks.status, filters.status as any));
+      conditions.push(
+        eq(
+          schema.tasks.status,
+          filters.status as 'todo' | 'in_progress' | 'review' | 'done',
+        ),
+      );
     }
     if (filters.priority) {
-      conditions.push(eq(schema.tasks.priority, filters.priority as any));
+      conditions.push(
+        eq(
+          schema.tasks.priority,
+          filters.priority as 'low' | 'medium' | 'high',
+        ),
+      );
     }
     if (filters.assigneeId) {
       conditions.push(eq(schema.tasks.assigneeId, filters.assigneeId));
@@ -167,8 +175,8 @@ export class TasksRepository {
         projectId: data.projectId,
         title: data.title,
         description: data.description ?? null,
-        status: data.status as any,
-        priority: data.priority as any,
+        status: data.status as 'todo' | 'in_progress' | 'review' | 'done',
+        priority: data.priority as 'low' | 'medium' | 'high',
         assigneeId: data.assigneeId ?? null,
         dueDate: data.dueDate ?? null,
         createdBy: data.createdBy,
@@ -193,8 +201,13 @@ export class TasksRepository {
       .update(schema.tasks)
       .set({
         ...data,
-        status: data.status as any,
-        priority: data.priority as any,
+        status: data.status as
+          | 'todo'
+          | 'in_progress'
+          | 'review'
+          | 'done'
+          | undefined,
+        priority: data.priority as 'low' | 'medium' | 'high' | undefined,
         updatedAt: new Date(),
       })
       .where(eq(schema.tasks.id, taskId))
@@ -477,10 +490,7 @@ export class TasksRepository {
         userAvatar: schema.users.avatarUrl,
       })
       .from(schema.taskComments)
-      .leftJoin(
-        schema.users,
-        eq(schema.taskComments.userId, schema.users.id),
-      )
+      .leftJoin(schema.users, eq(schema.taskComments.userId, schema.users.id))
       .where(eq(schema.taskComments.taskId, taskId))
       .orderBy(schema.taskComments.createdAt);
 
@@ -531,7 +541,10 @@ export class TasksRepository {
       })
       .from(schema.tasks)
       .leftJoin(assignee, eq(schema.tasks.assigneeId, assignee.id))
-      .innerJoin(schema.projects, eq(schema.tasks.projectId, schema.projects.projectId))
+      .innerJoin(
+        schema.projects,
+        eq(schema.tasks.projectId, schema.projects.projectId),
+      )
       .innerJoin(
         schema.projectMembers,
         eq(schema.tasks.projectId, schema.projectMembers.projectId),

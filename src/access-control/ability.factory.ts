@@ -43,7 +43,7 @@ export class AbilityFactory {
 
       if (!permissions || permissions.length === 0) {
         // User has no permissions - return empty ability
-        return createMongoAbility([]) as MongoAbility;
+        return createMongoAbility([]);
       }
 
       // Map permission keys to CASL rules
@@ -54,9 +54,9 @@ export class AbilityFactory {
 
       caslRules.forEach((rule) => {
         if (rule.conditions) {
-          can(rule.action as any, rule.subject as any, rule.conditions);
+          can(rule.action, rule.subject, rule.conditions);
         } else {
-          can(rule.action as any, rule.subject as any);
+          can(rule.action, rule.subject);
         }
       });
 
