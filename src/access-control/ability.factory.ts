@@ -43,7 +43,8 @@ export class AbilityFactory {
 
       if (!permissions || permissions.length === 0) {
         // User has no permissions - return empty ability
-        return createMongoAbility([]);
+        const { build } = new AbilityBuilder(createMongoAbility);
+        return build();
       }
 
       // Map permission keys to CASL rules
