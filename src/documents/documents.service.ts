@@ -357,7 +357,7 @@ export class DocumentsService {
     workspaceId: string,
     userId: string,
   ): Promise<{ markdown: string; workspaceName: string }> {
-    await this.workspaceAccess.ensureWorkspaceMember({ workspaceId, userId });
+    await this.workspaceAccess.ensureWorkspaceReader({ workspaceId, userId });
     const workspace = await this.repository.findWorkspaceById(workspaceId);
     if (!workspace) {
       throw new NotFoundException('Workspace not found');
@@ -379,7 +379,7 @@ export class DocumentsService {
     workspaceId: string,
     userId: string,
   ): Promise<{ buffer: Buffer; filename: string }> {
-    await this.workspaceAccess.ensureWorkspaceMember({ workspaceId, userId });
+    await this.workspaceAccess.ensureWorkspaceReader({ workspaceId, userId });
     const workspace = await this.repository.findWorkspaceById(workspaceId);
     if (!workspace) {
       throw new NotFoundException('Workspace not found');

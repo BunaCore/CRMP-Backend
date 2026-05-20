@@ -6,6 +6,7 @@ import {
   timestamp,
   pgEnum,
   uniqueIndex,
+  boolean,
 } from 'drizzle-orm/pg-core';
 import { proposals } from './proposals';
 import { projects } from './project';
@@ -26,6 +27,7 @@ export const evaluationRubrics = pgTable('evaluation_rubrics', {
   phase: evaluationPhaseEnum('phase').default('PROPOSAL'),
   type: evaluationTypeEnum('type').default('continuous'),
   maxPoints: numeric('max_points', { precision: 5, scale: 2 }).notNull(),
+  isIndividual: boolean('is_individual').default(false),
   createdAt: timestamp('created_at', { withTimezone: true }).defaultNow(),
 });
 

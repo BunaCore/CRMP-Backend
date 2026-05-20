@@ -779,6 +779,49 @@ export class BudgetRepository {
   }
 
   /**
+   * Transactionally marks a request as REJECTED and reverts linked budget items to AVAILABLE.
+   */
+  async rejectDisbursementRequest(
+    requestId: string,
+    financeUserId: string,
+    feedback: string,
+  ) {
+    return await this.db.transaction(async (tx) => {
+      // Get linked budget item IDs
+      const junctionItems = await tx
+        .select()
+        .from(schema.disbursementRequestItems)
+        .where(
+          eq(schema.disbursementRequestItems.disbursementRequestId, requestId),
+        );
+      const itemIds = junctionItems.map((j) => j.budgetItemId);
+
+      // Update request to REJECTED
+      const [updated] = await tx
+        .update(schema.disbursementRequests)
+        .set({
+          status: 'REJECTED',
+          financeFeedback: feedback,
+          returnedBy: financeUserId,
+          returnedAt: new Date(),
+          updatedAt: new Date(),
+        })
+        .where(eq(schema.disbursementRequests.id, requestId))
+        .returning();
+
+      // Revert items to AVAILABLE
+      if (itemIds.length > 0) {
+        await tx
+          .update(schema.projectBudgetItems)
+          .set({ status: 'AVAILABLE' })
+          .where(inArray(schema.projectBudgetItems.id, itemIds));
+      }
+
+      return updated;
+    });
+  }
+
+  /**
    * Returns all disbursement requests formatted for a ledger export (CSV).
    */
   async getLedgerData() {

@@ -103,4 +103,28 @@ export class FinanceBudgetService {
       message: 'Request returned to PI for correction.',
     };
   }
+
+  /**
+   * Permanently rejects a disbursement request.
+   * 1. Validates the request is actionable.
+   * 2. Transactionally updates request to REJECTED + reverts budget items to AVAILABLE.
+   * 3. Returns confirmation shape.
+   */
+  async rejectRequest(
+    requestId: string,
+    financeUserId: string,
+    feedback: string,
+  ) {
+    await this.repo.validateForFinanceAction(requestId);
+    await this.repo.rejectDisbursementRequest(
+      requestId,
+      financeUserId,
+      feedback,
+    );
+    return {
+      requestId,
+      status: 'REJECTED',
+      message: 'Request permanently rejected. Budget items released.',
+    };
+  }
 }

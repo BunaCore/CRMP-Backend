@@ -28,49 +28,49 @@ const UNIVERSAL_PASSWORD = 'Password@1234';
 
 const USERS: SeedUserConfig[] = [
   {
-    name: 'System Admin',
+    name: 'Yohannes Abebe',
     email: 'admin@crmp.edu',
     password: UNIVERSAL_PASSWORD,
     roles: [Role.SYSTEM_ADMIN],
   },
   {
-    name: 'Dr. Advisor (Supervisor)',
+    name: 'Dr. Tadesse Mengistu',
     email: 'advisor@crmp.edu',
     password: UNIVERSAL_PASSWORD,
     roles: [Role.FACULTY, Role.ADVISOR],
   },
   {
-    name: 'DGC Member (Dept Head)',
+    name: 'Prof. Girma Wolde',
     email: 'dgc@crmp.edu',
     password: UNIVERSAL_PASSWORD,
     roles: [Role.FACULTY, Role.DGC_MEMBER],
   },
   {
-    name: 'Peer Evaluator',
+    name: 'Dr. Haile Yohannes',
     email: 'evaluator@crmp.edu',
     password: UNIVERSAL_PASSWORD,
     roles: [Role.FACULTY, Role.EVALUATOR],
   },
   {
-    name: 'College Dean (ADRPM)',
+    name: 'Prof. Alemayehu Teshome',
     email: 'adrpm@crmp.edu',
     password: UNIVERSAL_PASSWORD,
     roles: [Role.FACULTY, Role.ADRPM],
   },
   {
-    name: 'SGS Dean (PG Office)',
+    name: 'Prof. Sehin Debas',
     email: 'pgoffice@crmp.edu',
     password: UNIVERSAL_PASSWORD,
     roles: [Role.FACULTY, Role.PG_OFFICE],
   },
   {
-    name: 'UG Coordinator',
+    name: 'Marta Kebede',
     email: 'coordinator@crmp.edu',
     password: UNIVERSAL_PASSWORD,
     roles: [Role.FACULTY, Role.COORDINATOR],
   },
   {
-    name: 'Samuel Student',
+    name: 'Samuel Tekle',
     email: 'student@crmp.edu',
     password: UNIVERSAL_PASSWORD,
     roles: [Role.STUDENT],
@@ -91,25 +91,25 @@ const USERS: SeedUserConfig[] = [
     userProgram: 'PG',
   },
   {
-    name: 'Director of RAD',
+    name: 'Dr. Yosef Bereket',
     email: 'rad@crmp.edu',
     password: UNIVERSAL_PASSWORD,
     roles: [Role.FACULTY, Role.RAD],
   },
   {
-    name: 'Finance Officer',
+    name: 'Meseret Gebreselassie',
     email: 'finance@crmp.edu',
     password: UNIVERSAL_PASSWORD,
     roles: [Role.FACULTY, Role.FINANCE],
   },
   {
-    name: 'VP of RTT',
+    name: 'Prof. Aklilu Habte',
     email: 'vprtt@crmp.edu',
     password: UNIVERSAL_PASSWORD,
     roles: [Role.FACULTY, Role.VPRTT, Role.AC_MEMBER],
   },
   {
-    name: 'Academic Council Rep',
+    name: 'Dr. Henok Desta',
     email: 'ac@crmp.edu',
     password: UNIVERSAL_PASSWORD,
     roles: [Role.FACULTY, Role.AC_MEMBER],
@@ -459,7 +459,7 @@ async function seed() {
         currentStatus: 'Draft' as const,
         createdBy: studentUser?.id || adminUser.id,
         projectId: null,
-        promoteToProject: false,
+        promoteToProject: true,
         abstract:
           'This is a test undergraduate proposal for development and testing purposes.',
         submittedAt: new Date('2024-03-15'),
@@ -542,6 +542,24 @@ async function seed() {
         durationMonths: 18,
         degreeLevel: 'PhD' as const,
         members: [{ email: 'student@crmp.edu', role: 'PI' as const }],
+      },
+      {
+        title: 'Advanced Biology Research on Genetics',
+        proposalProgram: 'PG' as const,
+        isFunded: true,
+        currentStatus: 'Approved' as const,
+        createdBy: createdUsers.get('student3@crmp.edu')?.id || studentUser.id,
+        projectId: null,
+        promoteToProject: true,
+        abstract:
+          'A study on genetics and microbiology in the context of modern biology.',
+        submittedAt: new Date('2024-04-01'),
+        durationMonths: 24,
+        degreeLevel: 'Master' as const,
+        members: [
+          { email: 'student3@crmp.edu', role: 'PI' as const },
+          { email: 'student2@crmp.edu', role: 'MEMBER' as const },
+        ],
       },
     ];
 
@@ -1002,6 +1020,7 @@ async function seed() {
           email: u.email,
           passwordHash: hash(UNIVERSAL_PASSWORD),
           accountStatus: 'active',
+          userProgram: 'userProgram' in u ? u.userProgram : undefined,
         })
         .returning();
       demoPgMap.set(u.email, demoUser);

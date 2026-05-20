@@ -17,9 +17,19 @@ import {
   combineWithAnd,
 } from './conditions/project.condition';
 import { buildPaginationMeta } from 'src/common/pagination/utils/build-pagination-meta';
-import { sql } from 'drizzle-orm';
+import { sql, eq } from 'drizzle-orm';
+import * as schema from 'src/db/schema';
 import { DrizzleService } from 'src/db/db.service';
 import { FilesService } from 'src/common/files/files.service';
+import { MailService } from 'src/mail/mail.service';
+import { EmailType } from 'src/mail/dto/email-type.enum';
+import { AuditLogsService } from 'src/audit-logs/audit-logs.service';
+import {
+  AuditAction,
+  AuditActionValue,
+} from 'src/audit-logs/types/audit-action.enum';
+import { MlService } from 'src/ml/ml.service';
+import { TiptapRenderer } from 'src/documents/tiptap-renderer.service';
 
 @Injectable()
 export class ProjectsService {
@@ -32,14 +42,36 @@ export class ProjectsService {
   ] as const;
 
   constructor(
-    private readonly repository: ProjectsRepository,
+    readonly repository: ProjectsRepository,
     private readonly abilityFactory: AbilityFactory,
     private readonly drizzle: DrizzleService,
     private readonly filesService: FilesService,
+    private readonly mailService: MailService,
+    private readonly auditLogsService: AuditLogsService,
+    private readonly mlService: MlService,
+    private readonly tiptapRenderer: TiptapRenderer,
   ) {}
 
   async getProjectsForUser(userId: string) {
-    return this.repository.findProjectsByUserId(userId);
+    const projects = await this.repository.findProjectsByUserId(userId);
+    if (projects.length === 0) return [];
+
+    // Bulk-fetch all defence schedules for these projects in one query
+    const projectIds = projects.map((p) => p.projectId);
+    const defencesMap =
+      await this.repository.getProjectDefencesByProjectIds(projectIds);
+
+    return projects.map((p) => ({
+      ...p,
+      defenceSchedules: (defencesMap.get(p.projectId) ?? []).map((d) => ({
+        id: d.id,
+        defenceDate: d.defenceDate?.toISOString(),
+        location: d.location,
+        note: d.note ?? null,
+        scheduledBy: d.scheduledBy ?? null,
+        createdAt: d.createdAt?.toISOString() ?? new Date().toISOString(),
+      })),
+    }));
   }
 
   async getProjectById(projectId: string) {
@@ -51,12 +83,23 @@ export class ProjectsService {
       throw new NotFoundException('Project not found');
     }
 
-    const budget = await this.repository.getProjectBudgetByProjectId(projectId);
+    const [budget, defenceSchedules] = await Promise.all([
+      this.repository.getProjectBudgetByProjectId(projectId),
+      this.repository.getProjectDefencesByProjectId(projectId),
+    ]);
 
     return {
       ...project,
       members,
       budget,
+      defenceSchedules: defenceSchedules.map((d) => ({
+        id: d.id,
+        defenceDate: d.defenceDate?.toISOString(),
+        location: d.location,
+        note: d.note ?? null,
+        scheduledBy: d.scheduledBy ?? null,
+        createdAt: d.createdAt?.toISOString() ?? new Date().toISOString(),
+      })),
     };
   }
 
@@ -65,6 +108,28 @@ export class ProjectsService {
     projectId: string,
   ): Promise<boolean> {
     return this.repository.isUserMemberOfProject(userId, projectId);
+  }
+
+  async canReadProject(userId: string, projectId: string): Promise<boolean> {
+    const isMember = await this.isUserMemberOfProject(userId, projectId);
+    if (isMember) return true;
+
+    // Check CASL ability — admin/coordinator/evaluator roles have ADMIN_VIEW
+    // which grants 'access' on 'AdminDashboard'. We use this as a proxy
+    // since PROJECT_READ is not always assigned to admin roles.
+    const ability = await this.abilityFactory.createAbility(userId);
+    const hasAdminAccess = ability.rules.some(
+      (r) =>
+        !r.inverted &&
+        // Explicitly granted project read
+        ((r.action === 'read' &&
+          (r.subject === 'Project' || r.subject === 'all')) ||
+          // Admin dashboard access — coordinators, evaluators, DGC, etc.
+          (r.action === 'access' && r.subject === 'AdminDashboard') ||
+          // Evaluation read — evaluators assigned to the project
+          (r.action === 'read' && r.subject === 'Evaluation')),
+    );
+    return hasAdminAccess;
   }
 
   async getProjectMembers(projectId: string) {
@@ -93,6 +158,18 @@ export class ProjectsService {
       isPublic: true,
       publicFileUrl: dto.publicFileUrl,
       bannerUrl: dto.bannerUrl,
+    });
+
+    void this.logAudit({
+      actorUserId: userId,
+      action: AuditAction.STATUS_CHANGED,
+      entityType: 'projects',
+      entityId: projectId,
+      metadata: {
+        operation: 'PUBLISH_PROJECT',
+        publicFileUrl: dto.publicFileUrl,
+        bannerUrl: dto.bannerUrl ?? null,
+      },
     });
 
     // Return published project details
@@ -216,6 +293,17 @@ export class ProjectsService {
     // Update visibility
     await this.repository.updateProjectVisibility(projectId, dto.isPublic);
 
+    void this.logAudit({
+      actorUserId: userId,
+      action: AuditAction.STATUS_CHANGED,
+      entityType: 'projects',
+      entityId: projectId,
+      metadata: {
+        operation: 'UPDATE_PROJECT_VISIBILITY',
+        isPublic: dto.isPublic,
+      },
+    });
+
     return { isPublic: dto.isPublic };
   }
 
@@ -242,6 +330,18 @@ export class ProjectsService {
     await this.repository.updateProjectAssets(projectId, {
       bannerUrl: bannerUrl ?? undefined,
       publicFileUrl: publicFileUrl ?? undefined,
+    });
+
+    void this.logAudit({
+      actorUserId: userId,
+      action: AuditAction.UPDATED,
+      entityType: 'projects',
+      entityId: projectId,
+      metadata: {
+        operation: 'UPDATE_PROJECT_ASSETS',
+        bannerUrl,
+        publicFileUrl,
+      },
     });
 
     return { bannerUrl, publicFileUrl };
@@ -285,6 +385,18 @@ export class ProjectsService {
       bannerUrl: result.url,
     });
 
+    void this.logAudit({
+      actorUserId: userId,
+      action: AuditAction.CREATED,
+      entityType: 'files',
+      entityId: result.fileId,
+      metadata: {
+        operation: 'UPLOAD_PROJECT_BANNER',
+        projectId,
+        url: result.url,
+      },
+    });
+
     return result;
   }
 
@@ -326,7 +438,101 @@ export class ProjectsService {
       publicFileUrl: result.url,
     });
 
+    void this.logAudit({
+      actorUserId: userId,
+      action: AuditAction.CREATED,
+      entityType: 'files',
+      entityId: result.fileId,
+      metadata: {
+        operation: 'UPLOAD_PROJECT_FILE',
+        projectId,
+        url: result.url,
+      },
+    });
+
     return result;
+  }
+
+  // ─────────────────────────────────────────────────────────────────────────
+  // Project Defence Scheduling
+  // ─────────────────────────────────────────────────────────────────────────
+
+  /**
+   * Schedule a defence for a project (project phase).
+   * Multiple defences per project are allowed (rescheduling).
+   */
+  async scheduleProjectDefence(
+    projectId: string,
+    scheduledBy: string,
+    dto: { defenceDate: string; location: string; note?: string },
+  ) {
+    const project = await this.repository.findProjectById(projectId);
+    if (!project) {
+      throw new NotFoundException('Project not found');
+    }
+
+    const defence = await this.repository.createProjectDefence({
+      projectId,
+      scheduledBy,
+      defenceDate: new Date(dto.defenceDate),
+      location: dto.location,
+      note: dto.note,
+    });
+
+    // Automatically update project stage to 'Under Review'
+    await this.drizzle.db
+      .update(schema.projects)
+      .set({ projectStage: 'Under Review' })
+      .where(eq(schema.projects.projectId, projectId));
+
+    // Send email to all project members
+    const members = await this.repository.getProjectMembers(projectId);
+    for (const member of members) {
+      if (member.email) {
+        this.mailService
+          .sendEmail(EmailType.DEFENSE_SCHEDULED, member.email, {
+            recipientName: member.fullName || 'Member',
+            proposalTitle: project.projectTitle, // The template calls it proposalTitle
+            defenseDate: defence.defenceDate.toLocaleDateString(),
+            defenseTime: defence.defenceDate.toLocaleTimeString(),
+          })
+          .catch((err) =>
+            this.logger.error(
+              `Failed to send email to ${member.email}: ${err.message}`,
+            ),
+          );
+      }
+    }
+
+    return {
+      success: true,
+      message: 'Project defence scheduled successfully',
+      defence: {
+        id: defence.id,
+        projectId: defence.projectId,
+        defenceDate: defence.defenceDate?.toISOString(),
+        location: defence.location,
+        note: defence.note ?? null,
+        scheduledBy: defence.scheduledBy ?? null,
+        createdAt: defence.createdAt?.toISOString() ?? new Date().toISOString(),
+      },
+    };
+  }
+
+  private async logAudit(input: {
+    actorUserId?: string | null;
+    action: AuditActionValue;
+    entityType: string;
+    entityId?: string | null;
+    metadata?: Record<string, any> | null;
+  }) {
+    try {
+      await this.auditLogsService.record(input);
+    } catch (error) {
+      this.logger.warn(
+        `Failed to record audit log for ${input.entityType}/${input.entityId ?? 'n/a'}: ${error instanceof Error ? error.message : String(error)}`,
+      );
+    }
   }
 
   private ensureUploadFile(file: unknown): asserts file is {
@@ -343,5 +549,116 @@ export class ProjectsService {
         throw new BadRequestException('Invalid uploaded file payload');
       }
     }
+  }
+
+  async getRelatedProjects(projectId: string, query?: string) {
+    if (query && query.trim().length > 0) {
+      return this.mlService.searchProjects(query);
+    }
+
+    const project = await this.repository.findProjectById(projectId);
+    if (!project) {
+      throw new NotFoundException('Project not found');
+    }
+
+    const metadata = {
+      id: project.projectId,
+      title: project.projectTitle,
+      abstract: project.projectDescription || '',
+      researchArea: project.researchArea || '',
+    };
+
+    return this.mlService.recommendProjects(metadata);
+  }
+
+  async downloadProjectPdf(projectId: string) {
+    const project = await this.getProjectById(projectId);
+    if (!project) {
+      throw new NotFoundException('Project not found');
+    }
+
+    // Build a beautiful TipTap JSON document representing the project details
+    const docNode: any = {
+      type: 'doc',
+      content: [
+        {
+          type: 'heading',
+          attrs: { level: 1 },
+          content: [{ type: 'text', text: project.projectTitle }],
+        },
+        {
+          type: 'heading',
+          attrs: { level: 2 },
+          content: [{ type: 'text', text: 'Project Details' }],
+        },
+        {
+          type: 'paragraph',
+          content: [
+            { type: 'text', text: 'Research Area: ', marks: [{ type: 'bold' }] },
+            { type: 'text', text: project.researchArea || 'N/A' },
+          ],
+        },
+        {
+          type: 'paragraph',
+          content: [
+            { type: 'text', text: 'Stage: ', marks: [{ type: 'bold' }] },
+            { type: 'text', text: project.projectStage },
+          ],
+        },
+        {
+          type: 'paragraph',
+          content: [
+            { type: 'text', text: 'Department: ', marks: [{ type: 'bold' }] },
+            { type: 'text', text: project.department || 'N/A' },
+          ],
+        },
+        {
+          type: 'paragraph',
+          content: [
+            { type: 'text', text: 'Duration: ', marks: [{ type: 'bold' }] },
+            { type: 'text', text: `${project.durationMonths} Months` },
+          ],
+        },
+        {
+          type: 'heading',
+          attrs: { level: 2 },
+          content: [{ type: 'text', text: 'Abstract' }],
+        },
+        {
+          type: 'paragraph',
+          content: [{ type: 'text', text: project.projectDescription || 'No abstract description provided.' }],
+        },
+      ],
+    };
+
+    // If there are members, add them
+    if (project.members && project.members.length > 0) {
+      docNode.content.push({
+        type: 'heading',
+        attrs: { level: 2 },
+        content: [{ type: 'text', text: 'Team Members' }],
+      });
+
+      const membersList = {
+        type: 'bulletList',
+        content: project.members.map((m) => ({
+          type: 'listItem',
+          content: [
+            {
+              type: 'paragraph',
+              content: [
+                { type: 'text', text: `${m.fullName} `, marks: [{ type: 'bold' }] },
+                { type: 'text', text: `(${m.role}) - ${m.email}` },
+              ],
+            },
+          ],
+        })),
+      };
+      docNode.content.push(membersList);
+    }
+
+    const buffer = await this.tiptapRenderer.renderToPdf(docNode as any, project.projectTitle);
+    const safeName = project.projectTitle.replace(/[^a-zA-Z0-9_\- ]/g, '').trim() || 'project';
+    return { buffer, filename: `${safeName}_Proposal.pdf` };
   }
 }

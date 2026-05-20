@@ -33,7 +33,20 @@ export class WorkspaceAccessService {
       projectId,
     );
     if (!isMember) {
-      // Keep behavior aligned with other modules: don't reveal resource existence.
+      throw new NotFoundException('Project not found');
+    }
+    return { projectId };
+  }
+
+  async ensureWorkspaceReader(params: { workspaceId: string; userId: string }) {
+    const projectId = await this.resolveProjectIdForWorkspace(
+      params.workspaceId,
+    );
+    const canRead = await this.projectsService.canReadProject(
+      params.userId,
+      projectId,
+    );
+    if (!canRead) {
       throw new NotFoundException('Project not found');
     }
     return { projectId };

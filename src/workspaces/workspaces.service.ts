@@ -1,4 +1,8 @@
-import { Injectable, NotFoundException } from '@nestjs/common';
+import {
+  Injectable,
+  NotFoundException,
+  BadRequestException,
+} from '@nestjs/common';
 import { WorkspacesRepository } from './workspaces.repository';
 import { ProjectsService } from 'src/projects/projects.service';
 import { TiptapValidator } from 'src/documents/tiptap-validator.service';

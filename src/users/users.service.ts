@@ -22,6 +22,13 @@ import { UpdateSelfProfileDto } from './dto/update-self-profile.dto';
 import { UpdateUserAdminDto } from './dto/update-user-admin.dto';
 import { Permission } from 'src/access-control/permission.enum';
 import { UserWithPermissions } from 'src/types/user-with-permissions';
+import { FilesService } from 'src/common/files/files.service';
+import { AuditLogsService } from 'src/audit-logs/audit-logs.service';
+import {
+  AuditAction,
+  AuditActionValue,
+} from 'src/audit-logs/types/audit-action.enum';
+import { MlService } from 'src/ml/ml.service';
 
 @Injectable()
 export class UsersService {
@@ -33,6 +40,9 @@ export class UsersService {
     private readonly rolesRepository: RolesRepository,
     private readonly mailProducer: MailProducer,
     private readonly configService: ConfigService,
+    private readonly filesService: FilesService,
+    private readonly auditLogsService: AuditLogsService,
+    private readonly mlService: MlService,
   ) {}
 
   async findByEmail(email: string): Promise<User | null> {
@@ -73,7 +83,11 @@ export class UsersService {
     return this.usersRepository.getUserRoles(userId);
   }
 
-  async replaceUserRoles(userId: string, roleIds: string[]) {
+  async replaceUserRoles(
+    userId: string,
+    roleIds: string[],
+    actorUserId?: string,
+  ) {
     const user = await this.usersRepository.findById(userId);
     if (!user) {
       throw new NotFoundException(`User "${userId}" not found`);
@@ -96,6 +110,18 @@ export class UsersService {
     });
 
     const updatedRoles = await this.usersRepository.getUserRoles(userId);
+
+    void this.logAudit({
+      actorUserId: actorUserId ?? userId,
+      action: AuditAction.PERMISSION_CHANGED,
+      entityType: 'user_roles',
+      entityId: userId,
+      metadata: {
+        operation: 'REPLACE_USER_ROLES',
+        roleIds,
+        ignoredRoleIds: invalidRoleIds,
+      },
+    });
 
     return {
       userId,
@@ -134,7 +160,58 @@ export class UsersService {
     roleName?: string,
     limit: number = 50,
   ): Promise<UserSelectorDto[]> {
-    return this.usersRepository.findForSelector(searchQuery, roleName, limit);
+    const dbUsers = await this.usersRepository.findForSelector(searchQuery, roleName, limit);
+    
+    // If no search query is provided, return standard DB options directly
+    if (!searchQuery) {
+      return dbUsers;
+    }
+
+    let mlRecs: any[] = [];
+    try {
+      // Query semantic suggestions from FastAPI ML service
+      const mlRes = await this.mlService.searchMembers(searchQuery, limit);
+      mlRecs = mlRes?.recommendations || [];
+    } catch (e) {
+      console.warn('Failed to fetch semantic collaborator recommendations from ML:', e.message);
+    }
+
+    if (mlRecs.length === 0) {
+      return dbUsers;
+    }
+
+    // Deduplicate: filter out ML recommendations that are already matched by exact name in dbUsers
+    const dbUserIds = new Set(dbUsers.map(u => u.value));
+    const newMlRecs = mlRecs.filter(rec => !dbUserIds.has(rec.id));
+
+    if (newMlRecs.length === 0) {
+      return dbUsers;
+    }
+
+    // Bulk-fetch DB metadata for these additional recommended users
+    const newMlUserIds = newMlRecs.map(rec => rec.id);
+    const mlUsersDetail = await this.usersRepository.findByIds(newMlUserIds);
+
+    // Map to UserSelectorDto and attach score/reason
+    const mlUsersMapped: UserSelectorDto[] = mlUsersDetail.map(user => {
+      const rec = newMlRecs.find(r => r.id === user.id);
+      return {
+        label: user.fullName || user.id,
+        value: user.id,
+        meta: {
+          department: user.department || undefined,
+          isExternal: user.isExternal || false,
+          score: rec ? rec.score : undefined,
+          reason: rec && user.department ? `Specialist in ${user.department}` : 'Semantic match',
+        }
+      };
+    });
+
+    // Sort by recommendation score descending
+    mlUsersMapped.sort((a, b) => ((b.meta as any)?.score || 0) - ((a.meta as any)?.score || 0));
+
+    // Combine exact/partial name DB matches first, then append semantic recommendations
+    return [...dbUsers, ...mlUsersMapped].slice(0, limit);
   }
 
   /**
@@ -221,6 +298,10 @@ export class UsersService {
       throw new NotFoundException(`User "${userId}" not found`);
     }
 
+    const supportingDocument = user.supportingDocumentFileId
+      ? await this.filesService.getFileWithAccess(user.supportingDocumentFileId)
+      : null;
+
     return {
       id: user.id,
       fullName: user.fullName,
@@ -232,6 +313,8 @@ export class UsersService {
       userProgram: user.userProgram ?? null,
       phoneNumber: user.phoneNumber,
       isExternal: user.isExternal ?? false,
+      supportingDocumentFileId: user.supportingDocumentFileId ?? null,
+      supportingDocument,
       accountStatus: user.accountStatus,
       avatarUrl: user.avatarUrl,
       roles: roles
@@ -305,6 +388,19 @@ export class UsersService {
       expiresAt,
     });
 
+    void this.logAudit({
+      actorUserId: invitedBy,
+      action: AuditAction.CREATED,
+      entityType: 'invitations',
+      entityId: invitation.id,
+      metadata: {
+        operation: 'INVITE_USER',
+        email,
+        roleId: dto.roleId,
+        expiresAt,
+      },
+    });
+
     return {
       id: invitation.id,
       email: invitation.email,
@@ -314,7 +410,11 @@ export class UsersService {
     };
   }
 
-  async updateUserStatus(userId: string, status: AccountStatusValue) {
+  async updateUserStatus(
+    userId: string,
+    status: AccountStatusValue,
+    actorUserId?: string,
+  ) {
     const user = await this.usersRepository.findById(userId);
     if (!user) {
       throw new NotFoundException(`User "${userId}" not found`);
@@ -327,6 +427,17 @@ export class UsersService {
     if (!updatedUser) {
       throw new NotFoundException(`User "${userId}" not found`);
     }
+
+    void this.logAudit({
+      actorUserId: actorUserId ?? userId,
+      action: AuditAction.STATUS_CHANGED,
+      entityType: 'users',
+      entityId: userId,
+      metadata: {
+        operation: 'UPDATE_USER_STATUS',
+        status,
+      },
+    });
 
     return {
       id: updatedUser.id,
@@ -353,6 +464,18 @@ export class UsersService {
     if (!updatedUser) {
       throw new NotFoundException(`User "${userId}" not found`);
     }
+
+    void this.logAudit({
+      actorUserId: userId,
+      action: AuditAction.UPDATED,
+      entityType: 'users',
+      entityId: userId,
+      metadata: {
+        operation: 'UPDATE_SELF_PROFILE',
+        fullName: dto.fullName ?? null,
+        phoneNumber: dto.phoneNumber ?? null,
+      },
+    });
 
     return this.buildUserWithPermissions(updatedUser);
   }
@@ -419,7 +542,39 @@ export class UsersService {
       throw new NotFoundException(`User "${userId}" not found`);
     }
 
+    void this.logAudit({
+      actorUserId: actor.id,
+      action: AuditAction.UPDATED,
+      entityType: 'users',
+      entityId: userId,
+      metadata: {
+        operation: 'UPDATE_USER_BY_ADMIN',
+        fullName: dto.fullName ?? null,
+        email: dto.email ?? null,
+        departmentId: dto.departmentId ?? null,
+        isExternal: dto.isExternal ?? null,
+        accountStatus: dto.accountStatus ?? null,
+        userProgram: dto.userProgram ?? null,
+      },
+    });
+
     return this.buildUserWithPermissions(updatedUser);
+  }
+
+  private async logAudit(input: {
+    actorUserId?: string | null;
+    action: AuditActionValue;
+    entityType: string;
+    entityId?: string | null;
+    metadata?: Record<string, any> | null;
+  }) {
+    try {
+      await this.auditLogsService.record(input);
+    } catch (error) {
+      console.warn(
+        `Failed to record audit log for ${input.entityType}/${input.entityId ?? 'n/a'}: ${error instanceof Error ? error.message : String(error)}`,
+      );
+    }
   }
 
   private async buildUserWithPermissions(
