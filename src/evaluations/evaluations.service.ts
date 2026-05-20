@@ -19,7 +19,9 @@ export class EvaluationsService {
       notInArray(proposals.currentStatus, ['Approved', 'Rejected']),
     );
 
-    if (user.roles?.includes(Role.COORDINATOR)) {
+    if (user.roles?.includes(Role.SYSTEM_ADMIN)) {
+      // System admin can see all proposals under evaluation
+    } else if (user.roles?.includes(Role.COORDINATOR)) {
       conditions.push(eq(proposals.proposalProgram, 'UG'));
     } else if (user.roles?.includes(Role.DGC_MEMBER)) {
       conditions.push(eq(proposals.proposalProgram, 'PG'));
@@ -65,7 +67,9 @@ export class EvaluationsService {
       notInArray(projects.projectStage, ['Completed', 'Rejected']),
     );
 
-    if (user.roles?.includes(Role.COORDINATOR)) {
+    if (user.roles?.includes(Role.SYSTEM_ADMIN)) {
+      // System admin can see all projects under evaluation
+    } else if (user.roles?.includes(Role.COORDINATOR)) {
       conditions.push(eq(projects.projectProgram, 'UG'));
     } else if (user.roles?.includes(Role.DGC_MEMBER)) {
       conditions.push(eq(projects.projectProgram, 'PG'));

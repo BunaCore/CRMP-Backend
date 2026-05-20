@@ -279,6 +279,7 @@ export class AdminProjectsService {
       name: project.name,
       abstract: project.abstract,
       status: project.status,
+      proposalId: project.proposalId,
       program: project.program,
       team,
       financials: {

@@ -83,15 +83,22 @@ export class ProjectsService {
       throw new NotFoundException('Project not found');
     }
 
-    const [budget, defenceSchedules] = await Promise.all([
+    const [budget, defenceSchedules, proposal] = await Promise.all([
       this.repository.getProjectBudgetByProjectId(projectId),
       this.repository.getProjectDefencesByProjectId(projectId),
+      this.drizzle.db
+        .select({ id: schema.proposals.id })
+        .from(schema.proposals)
+        .where(eq(schema.proposals.projectId, projectId))
+        .limit(1)
+        .then((rows) => rows[0]),
     ]);
 
     return {
       ...project,
       members,
       budget,
+      proposalId: proposal?.id ?? null,
       defenceSchedules: defenceSchedules.map((d) => ({
         id: d.id,
         defenceDate: d.defenceDate?.toISOString(),
@@ -662,3 +669,4 @@ export class ProjectsService {
     return { buffer, filename: `${safeName}_Proposal.pdf` };
   }
 }
+
