@@ -5,12 +5,12 @@ from sqlalchemy import create_engine, text
 
 def get_database_url() -> str:
     """Retrieves the database URL from the environment or parses the .env file."""
-    # 1. Check environment variable 
+    # 1. Check environment variable first
     db_url = os.environ.get("DATABASE_URL")
     if db_url:
         return db_url
 
-    # 2. Check parent directory's .env file
+    # 2. Check parent directory's .env file 
     env_path = Path(__file__).resolve().parents[3] / ".env"
     if env_path.exists():
         with open(env_path, "r", encoding="utf-8") as f:
