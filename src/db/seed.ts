@@ -1013,15 +1013,17 @@ async function seed() {
 
     const demoPgMap = new Map<string, typeof schema.users.$inferSelect>();
     for (const u of demoPgUsers) {
+      const demoUserValues: typeof schema.users.$inferInsert = {
+        fullName: u.name,
+        email: u.email,
+        passwordHash: hash(UNIVERSAL_PASSWORD),
+        accountStatus: 'active',
+        userProgram: 'PG',
+      };
+
       const [demoUser] = await tx
         .insert(schema.users)
-        .values({
-          fullName: u.name,
-          email: u.email,
-          passwordHash: hash(UNIVERSAL_PASSWORD),
-          accountStatus: 'active',
-          userProgram: 'userProgram' in u ? u.userProgram : undefined,
-        })
+        .values(demoUserValues)
         .returning();
       demoPgMap.set(u.email, demoUser);
     }

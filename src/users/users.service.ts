@@ -160,8 +160,12 @@ export class UsersService {
     roleName?: string,
     limit: number = 50,
   ): Promise<UserSelectorDto[]> {
-    const dbUsers = await this.usersRepository.findForSelector(searchQuery, roleName, limit);
-    
+    const dbUsers = await this.usersRepository.findForSelector(
+      searchQuery,
+      roleName,
+      limit,
+    );
+
     // If no search query is provided, return standard DB options directly
     if (!searchQuery) {
       return dbUsers;
@@ -173,7 +177,10 @@ export class UsersService {
       const mlRes = await this.mlService.searchMembers(searchQuery, limit);
       mlRecs = mlRes?.recommendations || [];
     } catch (e) {
-      console.warn('Failed to fetch semantic collaborator recommendations from ML:', e.message);
+      console.warn(
+        'Failed to fetch semantic collaborator recommendations from ML:',
+        e.message,
+      );
     }
 
     if (mlRecs.length === 0) {
@@ -181,20 +188,20 @@ export class UsersService {
     }
 
     // Deduplicate: filter out ML recommendations that are already matched by exact name in dbUsers
-    const dbUserIds = new Set(dbUsers.map(u => u.value));
-    const newMlRecs = mlRecs.filter(rec => !dbUserIds.has(rec.id));
+    const dbUserIds = new Set(dbUsers.map((u) => u.value));
+    const newMlRecs = mlRecs.filter((rec) => !dbUserIds.has(rec.id));
 
     if (newMlRecs.length === 0) {
       return dbUsers;
     }
 
     // Bulk-fetch DB metadata for these additional recommended users
-    const newMlUserIds = newMlRecs.map(rec => rec.id);
+    const newMlUserIds = newMlRecs.map((rec) => rec.id);
     const mlUsersDetail = await this.usersRepository.findByIds(newMlUserIds);
 
     // Map to UserSelectorDto and attach score/reason
-    const mlUsersMapped: UserSelectorDto[] = mlUsersDetail.map(user => {
-      const rec = newMlRecs.find(r => r.id === user.id);
+    const mlUsersMapped: UserSelectorDto[] = mlUsersDetail.map((user) => {
+      const rec = newMlRecs.find((r) => r.id === user.id);
       return {
         label: user.fullName || user.id,
         value: user.id,
@@ -202,13 +209,18 @@ export class UsersService {
           department: user.department || undefined,
           isExternal: user.isExternal || false,
           score: rec ? rec.score : undefined,
-          reason: rec && user.department ? `Specialist in ${user.department}` : 'Semantic match',
-        }
+          reason:
+            rec && user.department
+              ? `Specialist in ${user.department}`
+              : 'Semantic match',
+        },
       };
     });
 
     // Sort by recommendation score descending
-    mlUsersMapped.sort((a, b) => ((b.meta as any)?.score || 0) - ((a.meta as any)?.score || 0));
+    mlUsersMapped.sort(
+      (a, b) => ((b.meta as any)?.score || 0) - ((a.meta as any)?.score || 0),
+    );
 
     // Combine exact/partial name DB matches first, then append semantic recommendations
     return [...dbUsers, ...mlUsersMapped].slice(0, limit);
@@ -543,7 +555,7 @@ export class UsersService {
     }
 
     void this.logAudit({
-      actorUserId: actor.id,
+      actorUserId: _actor.id,
       action: AuditAction.UPDATED,
       entityType: 'users',
       entityId: userId,
