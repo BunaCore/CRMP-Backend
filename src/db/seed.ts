@@ -958,51 +958,40 @@ async function seed() {
     console.log('Seeding evaluation rubrics...');
     await tx.insert(schema.evaluationRubrics).values([
       {
-        id: '2897fb5d-dfd5-49e9-bfb0-11b2757199a6',
         name: 'Advisor',
         phase: 'PROPOSAL',
         type: 'continuous',
         maxPoints: '20.00',
-        isIndividual: false,
       },
       {
-        id: '52946fb0-b278-43e6-b9cb-8fe7706ecdde',
         name: 'Proposal Defence',
         phase: 'PROPOSAL',
         type: 'continuous',
         maxPoints: '15.00',
-        isIndividual: false,
       },
       {
-        id: '82c53578-0210-4133-9b25-f627f6ae2252',
         name: 'Advisor',
         phase: 'PROJECT',
         type: 'continuous',
         maxPoints: '20.00',
-        isIndividual: false,
       },
       {
         name: 'Documentation',
         phase: 'PROJECT',
         type: 'continuous',
         maxPoints: '20.00',
-        isIndividual: false,
       },
       {
-        id: '399e0be9-2279-4d1c-a79e-169bc0334c04',
         name: 'Defence Individual',
         phase: 'PROJECT',
         type: 'continuous',
         maxPoints: '15.00',
-        isIndividual: true,
       },
       {
-        id: '32619a47-d652-404b-b98f-e4398a1186e8',
         name: 'Defence Group',
         phase: 'PROJECT',
         type: 'final',
         maxPoints: '30.00',
-        isIndividual: false,
       },
     ]);
 
@@ -1016,11 +1005,7 @@ async function seed() {
     // Dedicated demo users (separate from the main USERS list above)
     const demoPgUsers = [
       { name: 'PG Advisor (Demo)', email: 'seed-pg-advisor@crmp.edu' },
-      {
-        name: 'PG Student (Demo)',
-        email: 'seed-pg-student@crmp.edu',
-        userProgram: 'PG' as const,
-      },
+      { name: 'PG Student (Demo)', email: 'seed-pg-student@crmp.edu' },
       { name: 'PG DGC Member (Demo)', email: 'seed-pg-dgc@crmp.edu' },
       { name: 'PG ADRPM (Demo)', email: 'seed-pg-adrpm@crmp.edu' },
       { name: 'PG Office (Demo)', email: 'seed-pg-office@crmp.edu' },
@@ -1265,6 +1250,71 @@ async function seed() {
 
     console.log(
       '  ✅ Demo PG budget project seeded (login: seed-pg-student@crmp.edu / Password@1234)',
+    );
+
+    // ----------------------------------------------------
+    // SEED UNDER REVIEW PROPOSALS FOR ALL USERS
+    // ----------------------------------------------------
+    console.log('Seeding random Under_Review proposals for all users...');
+    const programTypes: Array<'UG' | 'PG' | 'GENERAL'> = [
+      'UG',
+      'PG',
+      'GENERAL',
+    ];
+    let globalProposalCount = 0;
+
+    for (const user of Array.from(createdUsers.values())) {
+      const numProposals = Math.floor(Math.random() * 3) + 1; // 1 to 3 proposals
+      for (let i = 0; i < numProposals; i++) {
+        globalProposalCount++;
+        const progType =
+          programTypes[globalProposalCount % programTypes.length];
+
+        const [prop] = await tx
+          .insert(schema.proposals)
+          .values({
+            createdBy: user.id,
+            title: `Random Under Review Proposal ${globalProposalCount} for ${user.fullName}`,
+            abstract: `This is an auto-generated proposal currently under review.`,
+            proposalProgram: progType,
+            currentStatus: 'Under_Review',
+            currentStepOrder: 2,
+            submittedAt: new Date(),
+          })
+          .returning();
+
+        await tx
+          .insert(schema.proposalMembers)
+          .values([{ proposalId: prop.id, userId: user.id, role: 'PI' }]);
+
+        // Add dummy approval history so stepper has some info
+        await tx.insert(schema.proposalApprovals).values([
+          {
+            proposalId: prop.id,
+            stepOrder: 1,
+            approverRole: 'COORDINATOR',
+            approverUserId: user.id,
+            stepLabel: 'Initial Coordinator Review',
+            stepType: 'APPROVAL',
+            isActive: false,
+            decision: 'Accepted',
+            decisionAt: new Date(),
+          },
+          {
+            proposalId: prop.id,
+            stepOrder: 2,
+            approverRole: 'DGC_MEMBER',
+            approverUserId: null,
+            stepLabel: 'DGC Committee Review',
+            stepType: 'FORM',
+            isActive: true,
+            decision: 'Pending',
+          },
+        ]);
+      }
+    }
+    console.log(
+      `  ✅ Seeded ${globalProposalCount} Under_Review proposals across all users.`,
     );
 
     console.log('✅ Database seeded successfully!');

@@ -483,7 +483,7 @@ export class UsersService {
   async updateUserByAdmin(
     userId: string,
     dto: UpdateUserAdminDto,
-    actor: { id: string },
+    _actor: { id: string },
   ): Promise<UserWithPermissions> {
     const user = await this.usersRepository.findById(userId);
     if (!user) {

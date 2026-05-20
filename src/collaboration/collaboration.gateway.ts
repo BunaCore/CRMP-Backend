@@ -93,7 +93,8 @@ export class CollaborationGateway
   ) {}
 
   async handleConnection(client: Socket) {
-    const raw = client.handshake.headers['authorization'];
+    const raw =
+      client.handshake.headers['authorization'] || client.handshake.auth?.token;
     const token = extractJwt(raw);
     if (!token) {
       client.emit('auth:error', { message: 'Missing token' });
@@ -104,7 +105,7 @@ export class CollaborationGateway
     try {
       const payload = this.jwtService.verify(token, {
         secret: this.configService.get<string>('JWT_SECRET'),
-      }) as JwtPayload;
+      });
 
       const user = await this.usersRepository.findById(payload.sub);
       if (!user) {

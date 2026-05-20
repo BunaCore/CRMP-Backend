@@ -100,10 +100,20 @@ export class TasksRepository {
 
     const conditions = [eq(schema.tasks.projectId, projectId)];
     if (filters.status) {
-      conditions.push(eq(schema.tasks.status, filters.status as any));
+      conditions.push(
+        eq(
+          schema.tasks.status,
+          filters.status as 'todo' | 'in_progress' | 'review' | 'done',
+        ),
+      );
     }
     if (filters.priority) {
-      conditions.push(eq(schema.tasks.priority, filters.priority as any));
+      conditions.push(
+        eq(
+          schema.tasks.priority,
+          filters.priority as 'low' | 'medium' | 'high',
+        ),
+      );
     }
     if (filters.assigneeId) {
       conditions.push(eq(schema.tasks.assigneeId, filters.assigneeId));
@@ -165,8 +175,8 @@ export class TasksRepository {
         projectId: data.projectId,
         title: data.title,
         description: data.description ?? null,
-        status: data.status as any,
-        priority: data.priority as any,
+        status: data.status as 'todo' | 'in_progress' | 'review' | 'done',
+        priority: data.priority as 'low' | 'medium' | 'high',
         assigneeId: data.assigneeId ?? null,
         dueDate: data.dueDate ?? null,
         createdBy: data.createdBy,
@@ -191,8 +201,13 @@ export class TasksRepository {
       .update(schema.tasks)
       .set({
         ...data,
-        status: data.status as any,
-        priority: data.priority as any,
+        status: data.status as
+          | 'todo'
+          | 'in_progress'
+          | 'review'
+          | 'done'
+          | undefined,
+        priority: data.priority as 'low' | 'medium' | 'high' | undefined,
         updatedAt: new Date(),
       })
       .where(eq(schema.tasks.id, taskId))
@@ -508,5 +523,38 @@ export class TasksRepository {
       .returning();
 
     return inserted;
+  }
+
+  // ─── Get all tasks for a user across all projects ───────────────────────────
+  async findTasksByUser(userId: string) {
+    const assignee = this.assigneeAlias;
+
+    const rows = await this.drizzle.db
+      .select({
+        task: schema.tasks,
+        projectTitle: schema.projects.projectTitle,
+        assignee: {
+          id: assignee.id,
+          fullName: assignee.fullName,
+          avatarUrl: assignee.avatarUrl,
+        },
+      })
+      .from(schema.tasks)
+      .leftJoin(assignee, eq(schema.tasks.assigneeId, assignee.id))
+      .innerJoin(
+        schema.projects,
+        eq(schema.tasks.projectId, schema.projects.projectId),
+      )
+      .innerJoin(
+        schema.projectMembers,
+        eq(schema.tasks.projectId, schema.projectMembers.projectId),
+      )
+      .where(eq(schema.projectMembers.userId, userId))
+      .orderBy(schema.tasks.dueDate);
+
+    return rows.map((r) => ({
+      ...this.shapeTask({ task: r.task, assignee: r.assignee }),
+      projectTitle: r.projectTitle,
+    }));
   }
 }

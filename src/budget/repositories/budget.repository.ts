@@ -443,13 +443,7 @@ export class BudgetRepository {
       statusFilter && statusFilter.length > 0
         ? inArray(
             schema.disbursementRequests.status,
-            statusFilter as (
-              | 'PENDING'
-              | 'RETURNED'
-              | 'RESUBMITTED'
-              | 'PAID'
-              | 'REJECTED'
-            )[],
+            statusFilter as ('PENDING' | 'RETURNED' | 'RESUBMITTED' | 'PAID')[],
           )
         : undefined;
 

@@ -187,9 +187,7 @@ export function attachCollabWsServer(
 
         let userId: string;
         try {
-          const payload = jwtService.verify(token, { secret: jwtSecret }) as {
-            sub: string;
-          };
+          const payload = jwtService.verify(token, { secret: jwtSecret });
           userId = payload.sub;
         } catch {
           logger.warn(

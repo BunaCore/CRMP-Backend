@@ -250,7 +250,7 @@ export class UsersRepository {
       .from(permissions)
       .where(inArray(permissions.id, permissionIds));
 
-    return perms.map((p) => p.key).filter(Boolean) as string[];
+    return perms.map((p) => p.key).filter(Boolean);
   }
 
   /**

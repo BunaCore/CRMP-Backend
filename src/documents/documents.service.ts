@@ -53,7 +53,7 @@ export class DocumentsService {
   }
 
   async getDocument(workspaceId: string, userId: string) {
-    await this.workspaceAccess.ensureWorkspaceReader({ workspaceId, userId });
+    await this.workspaceAccess.ensureWorkspaceMember({ workspaceId, userId });
     const document =
       await this.repository.findDocumentByWorkspaceId(workspaceId);
     if (!document) {
@@ -162,7 +162,7 @@ export class DocumentsService {
     versionId: string,
     userId: string,
   ) {
-    await this.workspaceAccess.ensureWorkspaceReader({ workspaceId, userId });
+    await this.workspaceAccess.ensureWorkspaceMember({ workspaceId, userId });
     const document =
       await this.repository.findDocumentByWorkspaceId(workspaceId);
     if (!document) {
@@ -186,7 +186,7 @@ export class DocumentsService {
   }
 
   async getVersions(workspaceId: string, userId: string) {
-    await this.workspaceAccess.ensureWorkspaceReader({ workspaceId, userId });
+    await this.workspaceAccess.ensureWorkspaceMember({ workspaceId, userId });
     const document =
       await this.repository.findDocumentByWorkspaceId(workspaceId);
     if (!document) {
@@ -370,7 +370,7 @@ export class DocumentsService {
     }
 
     const markdown = this.markdownConverter.tiptapToMarkdown(
-      document.currentContent as any,
+      document.currentContent,
     );
     return { markdown, workspaceName: workspace.name };
   }
@@ -393,7 +393,7 @@ export class DocumentsService {
 
     try {
       const buffer = await this.tiptapRenderer.renderToPdf(
-        document.currentContent as any,
+        document.currentContent,
         workspace.name,
       );
       // Sanitize workspace name for filename

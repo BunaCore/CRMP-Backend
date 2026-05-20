@@ -64,12 +64,11 @@ describe('DocumentsService', () => {
         { provide: TiptapRenderer, useValue: mockRenderer },
         { provide: MarkdownConverter, useValue: mockMarkdownConverter },
         {
-          provide: (require('./workspace-access.service') as any)
-            .WorkspaceAccessService,
+          provide: require('./workspace-access.service').WorkspaceAccessService,
           useValue: mockWorkspaceAccess,
         },
         {
-          provide: (require('./workspace-manager.service') as any)
+          provide: require('./workspace-manager.service')
             .WorkspaceManagerService,
           useValue: mockWorkspaceManager,
         },

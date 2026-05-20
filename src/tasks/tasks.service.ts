@@ -59,6 +59,12 @@ export class TasksService {
     return { tasks };
   }
 
+  // ─── List my tasks across all projects ────────────────────────────────────
+  async getMyTasks(userId: string) {
+    const tasks = await this.repo.findTasksByUser(userId);
+    return { tasks };
+  }
+
   // ─── Get single task ──────────────────────────────────────────────────────
   async getTaskById(userId: string, taskId: string) {
     const task = await this.repo.findTaskById(taskId);

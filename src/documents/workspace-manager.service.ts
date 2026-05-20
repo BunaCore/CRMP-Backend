@@ -24,11 +24,11 @@ export class WorkspaceManagerService {
   ) {}
 
   async getWorkspacesForProject(projectId: string, userId: string) {
-    const canRead = await this.projectsService.canReadProject(
+    const isMember = await this.projectsService.isUserMemberOfProject(
       userId,
       projectId,
     );
-    if (!canRead) throw new NotFoundException('Project not found');
+    if (!isMember) throw new NotFoundException('Project not found');
     return this.repository.findWorkspacesByProject(projectId);
   }
 
