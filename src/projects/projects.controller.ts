@@ -51,12 +51,11 @@ export class ProjectsController {
     @Param('projectId', ParseUUIDPipe) projectId: string,
     @CurrentUser() user: AuthenticatedUser,
   ) {
-    // Check membership
-    const isMember = await this.projectsService.isUserMemberOfProject(
+    const canRead = await this.projectsService.canReadProject(
       user.id,
       projectId,
     );
-    if (!isMember) {
+    if (!canRead) {
       throw new NotFoundException('Project not found');
     }
     return this.projectsService.getProjectMembers(projectId);
@@ -67,12 +66,11 @@ export class ProjectsController {
     @Param('projectId', ParseUUIDPipe) projectId: string,
     @CurrentUser() user: AuthenticatedUser,
   ) {
-    // Check membership
-    const isMember = await this.projectsService.isUserMemberOfProject(
+    const canRead = await this.projectsService.canReadProject(
       user.id,
       projectId,
     );
-    if (!isMember) {
+    if (!canRead) {
       throw new NotFoundException('Project not found');
     }
     return this.projectsService.getProjectById(projectId);
@@ -214,11 +212,11 @@ export class ProjectsController {
     @Param('projectId', ParseUUIDPipe) projectId: string,
     @CurrentUser() user: AuthenticatedUser,
   ) {
-    const isMember = await this.projectsService.isUserMemberOfProject(
+    const canRead = await this.projectsService.canReadProject(
       user.id,
       projectId,
     );
-    if (!isMember) {
+    if (!canRead) {
       throw new NotFoundException('Project not found');
     }
     return this.projectsService.repository.getProjectDefencesByProjectId(

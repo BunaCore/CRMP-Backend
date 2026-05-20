@@ -42,7 +42,7 @@ export class BudgetRepository {
         and(
           eq(schema.projectMembers.userId, userId),
           eq(schema.projectMembers.role, 'PI'),
-          eq(schema.projects.projectStage, 'Approved'),
+          inArray(schema.projects.projectStage, ['Approved', 'Under Review', 'Completed']),
           eq(schema.projects.isFunded, true),
         ),
       );

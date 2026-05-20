@@ -3,6 +3,8 @@ import {
   NotFoundException,
   BadRequestException,
 } from '@nestjs/common';
+import { eq, and } from 'drizzle-orm';
+import * as schema from 'src/db/schema';
 import { DrizzleService } from 'src/db/db.service';
 import { ProposalsRepository } from './proposals.repository';
 import { ProposalMemberRole } from './dto/proposal-member.dto';
@@ -185,6 +187,24 @@ export class ProposalMembersService {
     await this.repository.addProposalMembers(this.drizzle.db, proposalId, [
       { userId, role: ProposalMemberRole.ADVISOR },
     ]);
+
+    if (proposal.projectId) {
+      await this.drizzle.db
+        .delete(schema.projectMembers)
+        .where(
+          and(
+            eq(schema.projectMembers.projectId, proposal.projectId),
+            eq(schema.projectMembers.role, 'ADVISOR'),
+          ),
+        );
+
+      await this.drizzle.db.insert(schema.projectMembers).values({
+        projectId: proposal.projectId,
+        userId,
+        role: 'ADVISOR',
+        addedAt: new Date(),
+      });
+    }
 
     return {
       success: true,

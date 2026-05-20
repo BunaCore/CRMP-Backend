@@ -41,6 +41,24 @@ export class AbilityFactory {
         'Building CASL ability for user',
       );
 
+      if (roleNames.includes(Role.SYSTEM_ADMIN)) {
+        this.logger.debug(
+          { userId, roleNames },
+          'User is SYSTEM_ADMIN: granting all permissions',
+        );
+        const allPermissions = Object.values(Permission);
+        const caslRules = this.mapPermissionsToCaslRules(allPermissions, roleNames);
+        const { can, build } = new AbilityBuilder(createMongoAbility);
+        caslRules.forEach((rule) => {
+          if (rule.conditions) {
+            can(rule.action as any, rule.subject as any, rule.conditions);
+          } else {
+            can(rule.action as any, rule.subject as any);
+          }
+        });
+        return build();
+      }
+
       if (!permissions || permissions.length === 0) {
         // User has no permissions - return empty ability
         const { build } = new AbilityBuilder(createMongoAbility);
