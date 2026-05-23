@@ -34,7 +34,7 @@ export class HttpExceptionFilter implements ExceptionFilter {
         message = errorObj.message || exception.message;
         errorDetails = errorObj;
       } else {
-        message = exceptionResponse as string;
+        message = exceptionResponse;
       }
     } else if (exception instanceof Error) {
       message = exception.message;

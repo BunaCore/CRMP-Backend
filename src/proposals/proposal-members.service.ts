@@ -3,6 +3,8 @@ import {
   NotFoundException,
   BadRequestException,
 } from '@nestjs/common';
+import { eq, and } from 'drizzle-orm';
+import * as schema from 'src/db/schema';
 import { DrizzleService } from 'src/db/db.service';
 import { ProposalsRepository } from './proposals.repository';
 import { ProposalMemberRole } from './dto/proposal-member.dto';
@@ -79,7 +81,7 @@ export class ProposalMembersService {
     if (missingIds.length > 0) {
       if (duplicateErrors.length > 0) {
         throw new BadRequestException(
-          `Cannot add members. Issues: ${[...duplicateErrors, ...missingIds.map(id => `User ${id} not found`)].join(', ')}`,
+          `Cannot add members. Issues: ${[...duplicateErrors, ...missingIds.map((id) => `User ${id} not found`)].join(', ')}`,
         );
       }
       throw new NotFoundException(`Users not found: ${missingIds.join(', ')}`);
@@ -185,6 +187,24 @@ export class ProposalMembersService {
     await this.repository.addProposalMembers(this.drizzle.db, proposalId, [
       { userId, role: ProposalMemberRole.ADVISOR },
     ]);
+
+    if (proposal.projectId) {
+      await this.drizzle.db
+        .delete(schema.projectMembers)
+        .where(
+          and(
+            eq(schema.projectMembers.projectId, proposal.projectId),
+            eq(schema.projectMembers.role, 'ADVISOR'),
+          ),
+        );
+
+      await this.drizzle.db.insert(schema.projectMembers).values({
+        projectId: proposal.projectId,
+        userId,
+        role: 'ADVISOR',
+        addedAt: new Date(),
+      });
+    }
 
     return {
       success: true,
@@ -337,9 +357,7 @@ export class ProposalMembersService {
    * @param proposalId Proposal ID
    * @returns Object with members grouped by role: { [role]: Member[] }
    */
-  async getAllMembersGrouped(
-    proposalId: string,
-  ): Promise<any[]> {
+  async getAllMembersGrouped(proposalId: string): Promise<any[]> {
     // Verify proposal exists
     const proposal = await this.repository.findById(proposalId);
     if (!proposal) {

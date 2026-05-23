@@ -483,7 +483,7 @@ export class UsersService {
   async updateUserByAdmin(
     userId: string,
     dto: UpdateUserAdminDto,
-    actor: { id: string },
+    _actor: { id: string },
   ): Promise<UserWithPermissions> {
     const user = await this.usersRepository.findById(userId);
     if (!user) {
@@ -543,7 +543,7 @@ export class UsersService {
     }
 
     void this.logAudit({
-      actorUserId: actor.id,
+      actorUserId: _actor.id,
       action: AuditAction.UPDATED,
       entityType: 'users',
       entityId: userId,

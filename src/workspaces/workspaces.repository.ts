@@ -1,8 +1,7 @@
-import { Injectable, NotFoundException } from '@nestjs/common';
+import { Injectable } from '@nestjs/common';
 import { DrizzleService } from 'src/db/db.service';
 import * as schema from 'src/db/schema';
-import { eq, and } from 'drizzle-orm';
-import { TiptapValidator } from 'src/documents/tiptap-validator.service';
+import { eq } from 'drizzle-orm';
 import { createHash } from 'crypto';
 
 @Injectable()
@@ -42,7 +41,7 @@ export class WorkspacesRepository {
     return workspace;
   }
 
-  async createInitialDocument(workspaceId: string, initialContent: any) {
+  async createInitialDocument(workspaceId: string, initialContent: unknown) {
     const [document] = await this.drizzle.db
       .insert(schema.documents)
       .values({ workspaceId, currentContent: initialContent })
@@ -50,8 +49,14 @@ export class WorkspacesRepository {
     return document;
   }
 
-  async createInitialVersion(documentId: string, content: any, createdBy: string) {
-    const contentHash = createHash('sha256').update(JSON.stringify(content)).digest('hex');
+  async createInitialVersion(
+    documentId: string,
+    content: unknown,
+    createdBy: string,
+  ) {
+    const contentHash = createHash('sha256')
+      .update(JSON.stringify(content))
+      .digest('hex');
     const [version] = await this.drizzle.db
       .insert(schema.documentVersions)
       .values({
@@ -66,7 +71,11 @@ export class WorkspacesRepository {
     return version;
   }
 
-  async updateDocumentWithVersion(documentId: string, content: any, versionId: string) {
+  async updateDocumentWithVersion(
+    documentId: string,
+    content: unknown,
+    versionId: string,
+  ) {
     const [document] = await this.drizzle.db
       .update(schema.documents)
       .set({ currentContent: content, currentVersionId: versionId })

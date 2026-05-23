@@ -459,7 +459,7 @@ async function seed() {
         currentStatus: 'Draft' as const,
         createdBy: studentUser?.id || adminUser.id,
         projectId: null,
-        promoteToProject: false,
+        promoteToProject: true,
         abstract:
           'This is a test undergraduate proposal for development and testing purposes.',
         submittedAt: new Date('2024-03-15'),
@@ -1013,14 +1013,17 @@ async function seed() {
 
     const demoPgMap = new Map<string, typeof schema.users.$inferSelect>();
     for (const u of demoPgUsers) {
+      const demoUserValues: typeof schema.users.$inferInsert = {
+        fullName: u.name,
+        email: u.email,
+        passwordHash: hash(UNIVERSAL_PASSWORD),
+        accountStatus: 'active',
+        userProgram: 'PG',
+      };
+
       const [demoUser] = await tx
         .insert(schema.users)
-        .values({
-          fullName: u.name,
-          email: u.email,
-          passwordHash: hash(UNIVERSAL_PASSWORD),
-          accountStatus: 'active',
-        })
+        .values(demoUserValues)
         .returning();
       demoPgMap.set(u.email, demoUser);
     }
@@ -1249,6 +1252,71 @@ async function seed() {
 
     console.log(
       '  ✅ Demo PG budget project seeded (login: seed-pg-student@crmp.edu / Password@1234)',
+    );
+
+    // ----------------------------------------------------
+    // SEED UNDER REVIEW PROPOSALS FOR ALL USERS
+    // ----------------------------------------------------
+    console.log('Seeding random Under_Review proposals for all users...');
+    const programTypes: Array<'UG' | 'PG' | 'GENERAL'> = [
+      'UG',
+      'PG',
+      'GENERAL',
+    ];
+    let globalProposalCount = 0;
+
+    for (const user of Array.from(createdUsers.values())) {
+      const numProposals = Math.floor(Math.random() * 3) + 1; // 1 to 3 proposals
+      for (let i = 0; i < numProposals; i++) {
+        globalProposalCount++;
+        const progType =
+          programTypes[globalProposalCount % programTypes.length];
+
+        const [prop] = await tx
+          .insert(schema.proposals)
+          .values({
+            createdBy: user.id,
+            title: `Random Under Review Proposal ${globalProposalCount} for ${user.fullName}`,
+            abstract: `This is an auto-generated proposal currently under review.`,
+            proposalProgram: progType,
+            currentStatus: 'Under_Review',
+            currentStepOrder: 2,
+            submittedAt: new Date(),
+          })
+          .returning();
+
+        await tx
+          .insert(schema.proposalMembers)
+          .values([{ proposalId: prop.id, userId: user.id, role: 'PI' }]);
+
+        // Add dummy approval history so stepper has some info
+        await tx.insert(schema.proposalApprovals).values([
+          {
+            proposalId: prop.id,
+            stepOrder: 1,
+            approverRole: 'COORDINATOR',
+            approverUserId: user.id,
+            stepLabel: 'Initial Coordinator Review',
+            stepType: 'APPROVAL',
+            isActive: false,
+            decision: 'Accepted',
+            decisionAt: new Date(),
+          },
+          {
+            proposalId: prop.id,
+            stepOrder: 2,
+            approverRole: 'DGC_MEMBER',
+            approverUserId: null,
+            stepLabel: 'DGC Committee Review',
+            stepType: 'FORM',
+            isActive: true,
+            decision: 'Pending',
+          },
+        ]);
+      }
+    }
+    console.log(
+      `  ✅ Seeded ${globalProposalCount} Under_Review proposals across all users.`,
     );
 
     console.log('✅ Database seeded successfully!');

@@ -5,6 +5,7 @@ import { User } from 'src/users/types/user';
  * Safe to return in API responses
  */
 export function sanitizeUser(user: User) {
+  // eslint-disable-next-line @typescript-eslint/no-unused-vars
   const { passwordHash, ...sanitized } = user;
   return sanitized;
 }

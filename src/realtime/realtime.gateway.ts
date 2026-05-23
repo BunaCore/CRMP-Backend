@@ -75,7 +75,8 @@ export class RealtimeGateway
    * Verify JWT token from handshake auth and check user exists in database
    */
   async handleConnection(client: Socket) {
-    const raw = client.handshake.headers['authorization'];
+    const raw =
+      client.handshake.headers['authorization'] || client.handshake.auth?.token;
     const token = extractJwt(raw);
 
     if (!token) {
@@ -87,7 +88,7 @@ export class RealtimeGateway
     try {
       const payload = this.jwtService.verify(token, {
         secret: this.configService.get<string>('JWT_SECRET'),
-      }) as JwtPayload;
+      });
 
       const userId = payload.sub;
 

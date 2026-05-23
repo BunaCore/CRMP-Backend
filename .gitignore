@@ -36,6 +36,11 @@ uploads/
 # Machine Learning
 ml/venv/
 ml/.venv/
+src/ml/venv/
+**/venv/
+**/.venv/
+ml/rag_data/
+**/rag_data/
 **/__pycache__/
 *.py[cod]
 *$py.class

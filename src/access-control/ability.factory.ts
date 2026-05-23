@@ -41,9 +41,28 @@ export class AbilityFactory {
         'Building CASL ability for user',
       );
 
+      if (roleNames.includes(Role.SYSTEM_ADMIN)) {
+        this.logger.debug(
+          { userId, roleNames },
+          'User is SYSTEM_ADMIN: granting all permissions',
+        );
+        const allPermissions = Object.values(Permission);
+        const caslRules = this.mapPermissionsToCaslRules(allPermissions, roleNames);
+        const { can, build } = new AbilityBuilder(createMongoAbility);
+        caslRules.forEach((rule) => {
+          if (rule.conditions) {
+            can(rule.action as any, rule.subject as any, rule.conditions);
+          } else {
+            can(rule.action as any, rule.subject as any);
+          }
+        });
+        return build();
+      }
+
       if (!permissions || permissions.length === 0) {
         // User has no permissions - return empty ability
-        return createMongoAbility([]) as MongoAbility;
+        const { build } = new AbilityBuilder(createMongoAbility);
+        return build();
       }
 
       // Map permission keys to CASL rules
@@ -54,9 +73,9 @@ export class AbilityFactory {
 
       caslRules.forEach((rule) => {
         if (rule.conditions) {
-          can(rule.action as any, rule.subject as any, rule.conditions);
+          can(rule.action, rule.subject, rule.conditions);
         } else {
-          can(rule.action as any, rule.subject as any);
+          can(rule.action, rule.subject);
         }
       });
 
@@ -197,6 +216,9 @@ export class AbilityFactory {
       [Permission.SYSTEM_CONFIG]: [{ action: 'manage', subject: 'System' }],
       [Permission.AUDIT_LOG_VIEW]: [{ action: 'read', subject: 'AuditLog' }],
       [Permission.REPORT_EXPORT]: [{ action: 'export', subject: 'Report' }],
+      [Permission.ADMIN_VIEW]: [
+        { action: 'access', subject: 'AdminDashboard' },
+      ],
     };
 
     // Apply all rules for each permission
