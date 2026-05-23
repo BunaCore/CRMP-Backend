@@ -108,6 +108,8 @@ export class ProjectsController {
     res.send(buffer);
   }
 
+
+
   @Patch(':projectId/publish')
   @HttpCode(HttpStatus.OK)
   async publishProject(
