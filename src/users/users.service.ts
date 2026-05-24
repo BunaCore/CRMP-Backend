@@ -543,7 +543,7 @@ export class UsersService {
     }
 
     void this.logAudit({
-      actorUserId: actor.id,
+      actorUserId: _actor.id,
       action: AuditAction.UPDATED,
       entityType: 'users',
       entityId: userId,

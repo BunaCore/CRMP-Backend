@@ -1,6 +1,6 @@
 import { Module, Logger } from '@nestjs/common';
 // import { BullModule } from '@nestjs/bull';
-
+import { ConfigService } from '@nestjs/config';
 // import { MailProcessor } from './mail/mail.processor';
 import { MailProducer } from './mail/mail.producer';
 import { MailModule } from 'src/mail/mail.module';
@@ -38,25 +38,25 @@ import { MailModule } from 'src/mail/mail.module';
       useFactory: () => {
         const logger = new Logger('MailProducerMock');
         return {
-          addWelcomeEmailJob: (data: { email: string }) => {
+          addWelcomeEmailJob: async (data: any) => {
             logger.log(`[MOCK] Queued welcome email for ${data.email}`);
-            return Promise.resolve({ id: 'mock-id' });
+            return { id: 'mock-id' };
           },
-          addProposalStatusEmailJob: (data: { email: string }) => {
+          addProposalStatusEmailJob: async (data: any) => {
             logger.log(`[MOCK] Queued status email for ${data.email}`);
-            return Promise.resolve({ id: 'mock-id' });
+            return { id: 'mock-id' };
           },
-          addDefenseScheduledEmailJob: (data: { email: string }) => {
+          addDefenseScheduledEmailJob: async (data: any) => {
             logger.log(`[MOCK] Queued defense email for ${data.email}`);
-            return Promise.resolve({ id: 'mock-id' });
+            return { id: 'mock-id' };
           },
-          addPasswordResetEmailJob: (data: { email: string }) => {
+          addPasswordResetEmailJob: async (data: any) => {
             logger.log(`[MOCK] Queued reset email for ${data.email}`);
-            return Promise.resolve({ id: 'mock-id' });
+            return { id: 'mock-id' };
           },
-          addInvitationEmailJob: (data: { email: string }) => {
+          addInvitationEmailJob: async (data: any) => {
             logger.log(`[MOCK] Queued invitation email for ${data.email}`);
-            return Promise.resolve({ id: 'mock-id' });
+            return { id: 'mock-id' };
           },
         };
       },
@@ -64,4 +64,4 @@ import { MailModule } from 'src/mail/mail.module';
   ],
   exports: [MailProducer],
 })
-export class QueuesModule {}
+export class QueuesModule { }

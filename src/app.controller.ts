@@ -13,6 +13,15 @@ export class AppController {
     return this.appService.getHello();
   }
 
+  @Get('health')
+  getHealth() {
+    return {
+      status: 'ok',
+      timestamp: new Date().toISOString(),
+      message: 'Backend is running and accessible',
+    };
+  }
+
   @Get('profile')
   @Auth()
   getProfile(@CurrentUser() user: AuthenticatedUser) {

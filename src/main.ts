@@ -81,6 +81,6 @@ async function bootstrap() {
     app.get(WorkspaceAccessService),
   );
 
-  await app.listen(process.env.PORT ?? 3000);
+  await app.listen(process.env.PORT ?? 3001);
 }
 bootstrap();

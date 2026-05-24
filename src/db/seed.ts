@@ -1003,13 +1003,13 @@ async function seed() {
     console.log('Seeding demo PG budget project (for Finance module demo)...');
 
     // Dedicated demo users (separate from the main USERS list above)
-    const demoPgUsers = [
+    const demoPgUsers: Array<{ name: string; email: string; userProgram?: 'UG' | 'PG' }> = [
       { name: 'PG Advisor (Demo)', email: 'seed-pg-advisor@crmp.edu' },
-      { name: 'PG Student (Demo)', email: 'seed-pg-student@crmp.edu' },
+      { name: 'PG Student (Demo)', email: 'seed-pg-student@crmp.edu', userProgram: 'PG' },
       { name: 'PG DGC Member (Demo)', email: 'seed-pg-dgc@crmp.edu' },
       { name: 'PG ADRPM (Demo)', email: 'seed-pg-adrpm@crmp.edu' },
       { name: 'PG Office (Demo)', email: 'seed-pg-office@crmp.edu' },
-    ] as const;
+    ];
 
     const demoPgMap = new Map<string, typeof schema.users.$inferSelect>();
     for (const u of demoPgUsers) {
@@ -1020,7 +1020,7 @@ async function seed() {
           email: u.email,
           passwordHash: hash(UNIVERSAL_PASSWORD),
           accountStatus: 'active',
-          userProgram: 'userProgram' in u ? u.userProgram : undefined,
+          userProgram: u.userProgram,
         })
         .returning();
       demoPgMap.set(u.email, demoUser);
