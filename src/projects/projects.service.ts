@@ -185,7 +185,28 @@ export class ProjectsService {
 
   async getPublicProjects(): Promise<PublicProjectDto[]> {
     const projects = await this.repository.findPublicProjects();
-    return projects.map((p) => this.mapToPublicProjectDto(p));
+    if (projects.length === 0) return [];
+
+    // Bulk fetch members for all public projects (parallel) and include only PI and MEMBER roles
+    const membersLists = await Promise.all(
+      projects.map((p) =>
+        this.repository.getProjectMembersWithDetails(p.projectId),
+      ),
+    );
+
+    return projects.map((p, idx) => ({
+      ...this.mapToPublicProjectDto(p),
+      members: (membersLists[idx] ?? [])
+        .filter((m: any) => m.role === 'PI' || m.role === 'MEMBER')
+        .map((m: any) => ({
+          userId: m.userId,
+          fullName: m.fullName,
+          email: null,
+          avatarUrl: m.avatarUrl,
+          role: m.role,
+          addedAt: m.addedAt ?? null,
+        })),
+    }));
   }
 
   async getPublicProjectById(projectId: string): Promise<PublicProjectDto> {
@@ -199,9 +220,21 @@ export class ProjectsService {
 
     const budget = await this.repository.getProjectBudgetByProjectId(projectId);
 
+    // Filter members to include only PI and MEMBER roles for public view
+    const filteredMembers = (members ?? [])
+      .filter((m: any) => m.role === 'PI' || m.role === 'MEMBER')
+      .map((m: any) => ({
+        userId: m.userId,
+        fullName: m.fullName,
+        email: null,
+        avatarUrl: m.avatarUrl,
+        role: m.role,
+        addedAt: m.addedAt ?? null,
+      }));
+
     return {
       ...this.mapToPublicProjectDto(project),
-      members,
+      members: filteredMembers,
       budget,
     };
   }
@@ -601,7 +634,11 @@ export class ProjectsService {
         {
           type: 'paragraph',
           content: [
-            { type: 'text', text: 'Research Area: ', marks: [{ type: 'bold' }] },
+            {
+              type: 'text',
+              text: 'Research Area: ',
+              marks: [{ type: 'bold' }],
+            },
             { type: 'text', text: project.researchArea || 'N/A' },
           ],
         },
@@ -633,7 +670,14 @@ export class ProjectsService {
         },
         {
           type: 'paragraph',
-          content: [{ type: 'text', text: project.projectDescription || 'No abstract description provided.' }],
+          content: [
+            {
+              type: 'text',
+              text:
+                project.projectDescription ||
+                'No abstract description provided.',
+            },
+          ],
         },
       ],
     };
@@ -654,7 +698,11 @@ export class ProjectsService {
             {
               type: 'paragraph',
               content: [
-                { type: 'text', text: `${m.fullName} `, marks: [{ type: 'bold' }] },
+                {
+                  type: 'text',
+                  text: `${m.fullName} `,
+                  marks: [{ type: 'bold' }],
+                },
                 { type: 'text', text: `(${m.role}) - ${m.email}` },
               ],
             },
@@ -664,9 +712,12 @@ export class ProjectsService {
       docNode.content.push(membersList);
     }
 
-    const buffer = await this.tiptapRenderer.renderToPdf(docNode as any, project.projectTitle);
-    const safeName = project.projectTitle.replace(/[^a-zA-Z0-9_\- ]/g, '').trim() || 'project';
+    const buffer = await this.tiptapRenderer.renderToPdf(
+      docNode as any,
+      project.projectTitle,
+    );
+    const safeName =
+      project.projectTitle.replace(/[^a-zA-Z0-9_\- ]/g, '').trim() || 'project';
     return { buffer, filename: `${safeName}_Proposal.pdf` };
   }
 }
-

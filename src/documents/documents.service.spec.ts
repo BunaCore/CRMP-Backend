@@ -41,6 +41,7 @@ describe('DocumentsService', () => {
 
   const mockWorkspaceAccess = {
     ensureWorkspaceMember: jest.fn(),
+    ensureWorkspaceReader: jest.fn(),
   };
 
   const mockWorkspaceManager = {
