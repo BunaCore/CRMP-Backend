@@ -231,8 +231,8 @@ export class PublicProjectsController {
   constructor(private readonly projectsService: ProjectsService) {}
 
   @Get()
-  async getPublicProjects() {
-    return this.projectsService.getPublicProjects();
+  async getPublicProjects(@Query() query: GetProjectsQueryDto) {
+    return this.projectsService.getPublicProjects(query);
   }
 
   @Get(':projectId')

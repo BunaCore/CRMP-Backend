@@ -183,20 +183,26 @@ export class ProjectsService {
     return this.getPublicProjectById(projectId);
   }
 
-  async getPublicProjects(): Promise<PublicProjectDto[]> {
-    const projects = await this.repository.findPublicProjects();
-    if (projects.length === 0) return [];
+  async getPublicProjects(query: GetProjectsQueryDto) {
+    const page = query?.page ?? 1;
+    const limit = query?.limit ?? 10;
 
-    // Bulk fetch members for all public projects (parallel) and include only PI and MEMBER roles
-    const membersLists = await Promise.all(
-      projects.map((p) =>
-        this.repository.getProjectMembersWithDetails(p.projectId),
-      ),
+    const { data: projects, pagination } =
+      await this.repository.findPublicProjects(query?.search, { page, limit });
+
+    if (!projects || projects.length === 0) {
+      return { items: [], meta: buildPaginationMeta(page, limit, 0) };
+    }
+
+    // Bulk fetch members for these projects and include only PI and MEMBER roles
+    const projectIds = projects.map((p: any) => p.projectId);
+    const membersMap = await Promise.all(
+      projectIds.map((id) => this.repository.getProjectMembersWithDetails(id)),
     );
 
-    return projects.map((p, idx) => ({
+    const items = projects.map((p: any, idx: number) => ({
       ...this.mapToPublicProjectDto(p),
-      members: (membersLists[idx] ?? [])
+      members: (membersMap[idx] ?? [])
         .filter((m: any) => m.role === 'PI' || m.role === 'MEMBER')
         .map((m: any) => ({
           userId: m.userId,
@@ -207,6 +213,11 @@ export class ProjectsService {
           addedAt: m.addedAt ?? null,
         })),
     }));
+
+    return {
+      items,
+      meta: buildPaginationMeta(page, limit, pagination.total),
+    };
   }
 
   async getPublicProjectById(projectId: string): Promise<PublicProjectDto> {
