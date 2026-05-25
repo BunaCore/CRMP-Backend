@@ -68,18 +68,21 @@ export const evaluationScores = pgTable(
   },
 );
 
-// Table 1: evaluation_rubrics (Your Rulebook) This table holds your static caps and limits. It separates criteria into PROPOSAL vs PROJECT phases.
-
-// Advisor (Max 20 pts) -> Phase: PROPOSAL/PROJECT
-// Proposal Defence (Max 15) -> Phase: PROPOSAL
-// Documentation (Max 20) -> Phase: PROJECT
-// Defence Individual (Max 15) -> Phase: PROJECT
-// Defence Group (Max 30) -> Phase: PROJECT
-// Table 2: evaluation_scores (The Results) This table stores the actual points pushed by an evaluator. It connects everything:
-
-// rubric_id: which row in the rubric they are scoring.
-// proposal_id: The proposal being evaluated (Always filled).
-// project_id: Null during the proposal phase. Once a proposal is approved by the master, the remaining evaluations will populate this field allowing you to track exactly how their performance carried over from the initial proposal through to the project's final defence!
-// student_id: The exact person receiving these points.
-// evaluator_id: The instructor/advisor giving the points.
-// score: The raw points out of the cap (e.g. 13.32).
+// ── Evaluation Rubric Reference (total = 100 pts) ──────────────────────────
+// #  Table: evaluation_rubrics
+// 1  Advisor            → Phase: PROPOSAL  | Type: continuous | Max: 20 | Individual: false
+// 2  Proposal Defence   → Phase: PROPOSAL  | Type: continuous | Max: 15 | Individual: false
+// 3  Documentation      → Phase: PROJECT   | Type: continuous | Max: 20 | Individual: false
+// 4  Defence Individual → Phase: PROJECT   | Type: continuous | Max: 15 | Individual: true
+// 5  Defence Group      → Phase: PROJECT   | Type: final      | Max: 30 | Individual: false
+//                                                                         ────
+//                                                                   TOTAL  100
+// ────────────────────────────────────────────────────────────────────────────
+//
+// Table 2: evaluation_scores (The Results)
+// rubric_id    → which rubric row is being scored
+// proposal_id  → always filled (the proposal under evaluation)
+// project_id   → null during PROPOSAL phase; populated after master approval
+// student_id   → the specific PI/MEMBER receiving these points
+// evaluator_id → the instructor/advisor awarding the points
+// score        → raw points within the rubric cap (e.g. 13.32)

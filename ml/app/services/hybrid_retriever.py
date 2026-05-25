@@ -54,6 +54,7 @@ Model: cross-encoder/ms-marco-MiniLM-L-6-v2 (22M params, ~5ms per pair on CPU)
 
 import logging
 from typing import Dict, List, Optional, Tuple
+import numpy as np
 
 logger = logging.getLogger(__name__)
 
@@ -121,22 +122,24 @@ class HybridRetriever:
         top_k: int = 5,
         initial_candidates: int = 20,
         doc_ids: Optional[List[str]] = None,
+        expanded_queries: Optional[List[str]] = None,
     ) -> List[Dict]:
         """
-        Full hybrid retrieval pipeline.
+        Full hybrid retrieval pipeline with Multi-Query, Compression, and MMR.
 
         Pipeline stages:
-        1. Semantic search (FAISS) → top initial_candidates
-        2. Keyword search (BM25) → top initial_candidates
-        3. Score fusion → merged ranked list
-        4. Optional cross-encoder reranking → top_k final results
+        1. Multi-Query semantic + keyword retrieval → union candidate pool
+        2. Score fusion → merged ranked list
+        3. Cross-Encoder reranking → top candidates
+        4. Context Compression → drop irrelevant chunks
+        5. MMR Diversity Selection → final top_k results
 
         Args:
-            query: User's natural language question.
+            query: Original user query.
             top_k: Number of final results to return.
-            initial_candidates: Number of candidates from each retrieval method.
-                                Higher values improve reranker quality but cost more.
+            initial_candidates: Number of candidates from each retrieval method per query.
             doc_ids: Optional filter — only return chunks from these documents.
+            expanded_queries: Optional list of query variations from query expansion.
 
         Returns:
             List of result dicts with keys:
@@ -146,40 +149,44 @@ class HybridRetriever:
         if not query.strip():
             return []
 
-        # ── Stage 1: Semantic retrieval (FAISS) ──
-        query_vec = self.embedding_service.embed_query(query)
-        semantic_results = self.vector_store.search(query_vec, top_k=initial_candidates)
-
-        # ── Stage 2: Keyword retrieval (BM25) ──
-        keyword_results = self.bm25_retriever.search(query, top_k=initial_candidates)
-
-        # ── Stage 3: Score fusion ──
-        # Build a unified candidate pool keyed by (document_id, chunk_index)
+        queries = expanded_queries if expanded_queries else [query]
         candidates: Dict[str, Dict] = {}
 
-        for meta, score in semantic_results:
-            key = f"{meta.get('document_id', '')}_{meta.get('chunk_index', 0)}"
-            if key not in candidates:
-                candidates[key] = {
-                    **meta,
-                    "semantic_score": 0.0,
-                    "keyword_score": 0.0,
-                }
-            # Cosine similarity from FAISS is in [-1, 1]; normalize to [0, 1]
-            candidates[key]["semantic_score"] = max(0.0, (score + 1.0) / 2.0)
+        # ── Stage 1 & 2: Search across all query variations and build union pool ──
+        for q in queries:
+            # Semantic search (FAISS)
+            query_vec = self.embedding_service.embed_query(q)
+            semantic_results = self.vector_store.search(query_vec, top_k=initial_candidates)
 
-        for meta, score in keyword_results:
-            key = f"{meta.get('document_id', '')}_{meta.get('chunk_index', 0)}"
-            if key not in candidates:
-                candidates[key] = {
-                    **meta,
-                    "semantic_score": 0.0,
-                    "keyword_score": 0.0,
-                }
-            candidates[key]["keyword_score"] = score
+            # Keyword search (BM25)
+            keyword_results = self.bm25_retriever.search(q, top_k=initial_candidates)
 
-        # Compute fused score
-        for key, cand in candidates.items():
+            for meta, score in semantic_results:
+                key = f"{meta.get('document_id', '')}_{meta.get('chunk_index', 0)}"
+                if key not in candidates:
+                    candidates[key] = {
+                        **meta,
+                        "semantic_score": 0.0,
+                        "keyword_score": 0.0,
+                    }
+                # Cosine similarity from FAISS is in [-1, 1]; normalize to [0, 1]
+                normalized_score = max(0.0, (score + 1.0) / 2.0)
+                # Keep the maximum similarity across all queries
+                candidates[key]["semantic_score"] = max(candidates[key]["semantic_score"], normalized_score)
+
+            for meta, score in keyword_results:
+                key = f"{meta.get('document_id', '')}_{meta.get('chunk_index', 0)}"
+                if key not in candidates:
+                    candidates[key] = {
+                        **meta,
+                        "semantic_score": 0.0,
+                        "keyword_score": 0.0,
+                    }
+                # Keep the maximum keyword score across all queries
+                candidates[key]["keyword_score"] = max(candidates[key]["keyword_score"], score)
+
+        # ── Stage 3: Score Fusion ──
+        for cand in candidates.values():
             cand["fused_score"] = (
                 self.semantic_weight * cand["semantic_score"]
                 + self.keyword_weight * cand["keyword_score"]
@@ -196,40 +203,37 @@ class HybridRetriever:
         # Sort by fused score
         ranked = sorted(candidates.values(), key=lambda x: x["fused_score"], reverse=True)
 
-        # ── Stage 4: Cross-encoder reranking (optional) ──
+        # ── Stage 4: Cross-encoder reranking ──
         if self.use_reranker and len(ranked) > 1:
-            ranked = self._rerank(query, ranked, top_k)
+            # We rerank against the ORIGINAL exact query the user typed
+            ranked = self._rerank(query, ranked, top_k=initial_candidates)
         else:
-            # Without reranking, fused score IS the final score
             for r in ranked:
                 r["final_score"] = r["fused_score"]
-            ranked = ranked[:top_k]
+            ranked = ranked[:initial_candidates]
 
-        return ranked
+        # ── Stage 5: Context Compression (Drop low-scoring irrelevant noise) ──
+        compressed = []
+        for c in ranked:
+            if "reranker_score" in c:
+                # ms-marco MiniLM scores < -4.0 are highly irrelevant garbage
+                if c["reranker_score"] >= -4.0:
+                    compressed.append(c)
+            else:
+                if c.get("fused_score", 0.0) >= 0.05:
+                    compressed.append(c)
+
+        # Fallback to keep at least some results if everything was filtered
+        if not compressed and ranked:
+            compressed = ranked[:2]
+
+        # ── Stage 6: Maximal Marginal Relevance (MMR) for diversity ──
+        final_results = self._apply_mmr(query, compressed, top_k=top_k)
+
+        return final_results
 
     def _rerank(self, query: str, candidates: List[Dict], top_k: int) -> List[Dict]:
-        """
-        Reranks candidates using a cross-encoder model.
-
-        The cross-encoder processes each (query, candidate_text) pair through
-        full Transformer attention, producing a relevance score that considers
-        fine-grained token interactions between query and document.
-
-        This is fundamentally more accurate than bi-encoder scoring because:
-        - Bi-encoders: query and doc encoded separately → no cross-attention
-        - Cross-encoders: query and doc encoded together → full cross-attention
-
-        The tradeoff is speed: cross-encoders are ~100x slower per pair,
-        which is why we only apply them to the top 20 fused candidates.
-
-        Args:
-            query: User's query string.
-            candidates: Pre-filtered candidate list from score fusion.
-            top_k: Number of results to return after reranking.
-
-        Returns:
-            Reranked list of candidate dicts with final_score set.
-        """
+        """Reranks candidates using a cross-encoder model."""
         reranker = self._get_reranker()
         if reranker is None:
             for c in candidates:
@@ -237,25 +241,67 @@ class HybridRetriever:
             return candidates[:top_k]
 
         try:
-            # Build (query, document) pairs for the cross-encoder
             pairs = [(query, cand.get("text", "")) for cand in candidates]
-
-            # Score all pairs in a single batch
             rerank_scores = reranker.predict(pairs)
 
-            # Assign reranker scores and sort
             for cand, score in zip(candidates, rerank_scores):
                 cand["reranker_score"] = float(score)
-                # Final score blends fused retrieval score with reranker score
-                # 60% reranker (more accurate) + 40% retrieval (provides diversity)
+                # 60% reranker + 40% retrieval fused score
                 cand["final_score"] = 0.6 * float(score) + 0.4 * cand["fused_score"]
 
             candidates.sort(key=lambda x: x["final_score"], reverse=True)
             logger.debug(f"Reranked {len(candidates)} candidates → returning top {top_k}")
-
         except Exception as e:
             logger.warning(f"Reranking failed: {e}. Using fused scores.")
             for c in candidates:
                 c["final_score"] = c["fused_score"]
 
         return candidates[:top_k]
+
+    def _apply_mmr(
+        self,
+        query: str,
+        candidates: List[Dict],
+        top_k: int,
+        lambda_param: float = 0.5,
+    ) -> List[Dict]:
+        """
+        Applies Maximal Marginal Relevance (MMR) to select diverse candidates.
+        Balances query relevance and document redundancy.
+        """
+        if not candidates or len(candidates) <= 1:
+            return candidates[:top_k]
+
+        # 1. Generate embeddings to calculate similarity
+        query_vec = self.embedding_service.embed_query(query).reshape(-1)
+        texts = [c.get("text", "") for c in candidates]
+        doc_vecs = self.embedding_service.embed_documents(texts)
+
+        selected_indices = [0]  # Start with the highest relevance chunk
+        unselected_indices = list(range(1, len(candidates)))
+
+        while len(selected_indices) < min(top_k, len(candidates)):
+            best_mmr = -float("inf")
+            best_idx = -1
+
+            for idx in unselected_indices:
+                # Similarity to query (relevance)
+                relevance = np.dot(query_vec, doc_vecs[idx])
+
+                # Max similarity to already selected chunks (redundancy)
+                redundancy = max(np.dot(doc_vecs[idx], doc_vecs[sel]) for sel in selected_indices)
+
+                # MMR formulation
+                mmr_score = lambda_param * relevance - (1 - lambda_param) * redundancy
+
+                if mmr_score > best_mmr:
+                    best_mmr = mmr_score
+                    best_idx = idx
+
+            if best_idx == -1:
+                break
+
+            selected_indices.append(best_idx)
+            unselected_indices.remove(best_idx)
+
+        return [candidates[i] for i in selected_indices]
