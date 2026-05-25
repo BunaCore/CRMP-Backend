@@ -1,7 +1,8 @@
 import { Module, Logger } from '@nestjs/common';
-// import { BullModule } from '@nestjs/bull';
+import { BullModule } from '@nestjs/bull';
+import { ConfigService } from '@nestjs/config';
 
-// import { MailProcessor } from './mail/mail.processor';
+import { MailProcessor } from './mail/mail.processor';
 import { MailProducer } from './mail/mail.producer';
 import { MailModule } from 'src/mail/mail.module';
 
@@ -14,7 +15,6 @@ import { MailModule } from 'src/mail/mail.module';
  */
 @Module({
   imports: [
-    /*
     BullModule.forRootAsync({
       inject: [ConfigService],
       useFactory: (configService: ConfigService) => {
@@ -28,39 +28,11 @@ import { MailModule } from 'src/mail/mail.module';
     BullModule.registerQueue({
       name: 'mail',
     }),
-    */
     MailModule,
   ],
   providers: [
-    // MailProcessor,
-    {
-      provide: MailProducer,
-      useFactory: () => {
-        const logger = new Logger('MailProducerMock');
-        return {
-          addWelcomeEmailJob: (data: { email: string }) => {
-            logger.log(`[MOCK] Queued welcome email for ${data.email}`);
-            return Promise.resolve({ id: 'mock-id' });
-          },
-          addProposalStatusEmailJob: (data: { email: string }) => {
-            logger.log(`[MOCK] Queued status email for ${data.email}`);
-            return Promise.resolve({ id: 'mock-id' });
-          },
-          addDefenseScheduledEmailJob: (data: { email: string }) => {
-            logger.log(`[MOCK] Queued defense email for ${data.email}`);
-            return Promise.resolve({ id: 'mock-id' });
-          },
-          addPasswordResetEmailJob: (data: { email: string }) => {
-            logger.log(`[MOCK] Queued reset email for ${data.email}`);
-            return Promise.resolve({ id: 'mock-id' });
-          },
-          addInvitationEmailJob: (data: { email: string }) => {
-            logger.log(`[MOCK] Queued invitation email for ${data.email}`);
-            return Promise.resolve({ id: 'mock-id' });
-          },
-        };
-      },
-    },
+    MailProcessor,
+    MailProducer,
   ],
   exports: [MailProducer],
 })
