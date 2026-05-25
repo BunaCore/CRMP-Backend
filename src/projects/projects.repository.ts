@@ -1,7 +1,7 @@
 import { Injectable } from '@nestjs/common';
 import { DrizzleService } from 'src/db/db.service';
 import * as schema from 'src/db/schema';
-import { eq, and, SQL, asc, inArray } from 'drizzle-orm';
+import { eq, and, SQL, asc, inArray, sql } from 'drizzle-orm';
 
 @Injectable()
 export class ProjectsRepository {
@@ -145,8 +145,32 @@ export class ProjectsRepository {
     return !!pi;
   }
 
-  async findPublicProjects() {
-    return this.drizzle.db
+  async findPublicProjects(
+    q?: string,
+    pagination?: { page: number; limit: number },
+  ) {
+    const page = pagination?.page ?? 1;
+    const limit = pagination?.limit ?? 10;
+    const offset = (page - 1) * limit;
+    const search = q?.trim();
+
+    const searchCondition =
+      search && search.length > 0
+        ? sql`
+            (${schema.projects.projectTitle} ILIKE ${`%${search}%`} OR
+            ${schema.projects.projectDescription} ILIKE ${`%${search}%`} OR
+            ${schema.projects.researchArea} ILIKE ${`%${search}%`} OR
+            EXISTS (
+              SELECT 1
+              FROM project_members pm
+              INNER JOIN users u ON pm.user_id = u.id
+              WHERE pm.project_id = ${schema.projects.projectId}
+                AND u.full_name ILIKE ${`%${search}%`}
+            ))
+          `
+        : undefined;
+
+    const dataQuery = this.drizzle.db
       .select({
         projectId: schema.projects.projectId,
         projectTitle: schema.projects.projectTitle,
@@ -165,8 +189,30 @@ export class ProjectsRepository {
         schema.departments,
         eq(schema.projects.departmentId, schema.departments.id),
       )
-      .where(eq(schema.projects.isPublic, true))
-      .orderBy(schema.projects.publishedAt);
+      .where(
+        searchCondition
+          ? and(eq(schema.projects.isPublic, true), searchCondition)
+          : eq(schema.projects.isPublic, true),
+      )
+      .orderBy(schema.projects.publishedAt)
+      .limit(limit)
+      .offset(offset);
+
+    const countQuery = this.drizzle.db
+      .select({ count: schema.projects.projectId })
+      .from(schema.projects)
+      .where(
+        searchCondition
+          ? and(eq(schema.projects.isPublic, true), searchCondition)
+          : eq(schema.projects.isPublic, true),
+      );
+
+    const [rows, countRows] = await Promise.all([dataQuery, countQuery]);
+
+    return {
+      data: rows,
+      pagination: { page, limit, total: countRows.length },
+    };
   }
 
   async findPublicProjectById(projectId: string) {

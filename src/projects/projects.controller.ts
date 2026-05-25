@@ -99,7 +99,8 @@ export class ProjectsController {
     @Res() res: any,
     @CurrentUser() user: AuthenticatedUser,
   ) {
-    const { buffer, filename } = await this.projectsService.downloadProjectPdf(projectId);
+    const { buffer, filename } =
+      await this.projectsService.downloadProjectPdf(projectId);
     res.set({
       'Content-Type': 'application/pdf',
       'Content-Disposition': `attachment; filename="${filename}"`,
@@ -107,8 +108,6 @@ export class ProjectsController {
     });
     res.send(buffer);
   }
-
-
 
   @Patch(':projectId/publish')
   @HttpCode(HttpStatus.OK)
@@ -232,8 +231,8 @@ export class PublicProjectsController {
   constructor(private readonly projectsService: ProjectsService) {}
 
   @Get()
-  async getPublicProjects() {
-    return this.projectsService.getPublicProjects();
+  async getPublicProjects(@Query() query: GetProjectsQueryDto) {
+    return this.projectsService.getPublicProjects(query);
   }
 
   @Get(':projectId')
