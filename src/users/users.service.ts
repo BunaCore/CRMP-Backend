@@ -2,6 +2,7 @@ import {
   BadRequestException,
   ConflictException,
   Injectable,
+  Logger,
   NotFoundException,
 } from '@nestjs/common';
 import { UsersRepository } from './users.repository';
@@ -33,6 +34,7 @@ import { MlService } from 'src/ml/ml.service';
 @Injectable()
 export class UsersService {
   private static readonly DEFAULT_INVITATION_EXPIRATION_HOURS = 72;
+  private readonly logger = new Logger(UsersService.name);
 
   constructor(
     private usersRepository: UsersRepository,
@@ -338,6 +340,7 @@ export class UsersService {
   }
 
   async inviteUser(invitedBy: string, dto: CreateInvitationDto) {
+    this.logger.log(`inviteUser called by ${invitedBy} for ${dto.email}`);
     const inviter = await this.usersRepository.findById(invitedBy);
     if (!inviter) {
       throw new NotFoundException(`Inviter "${invitedBy}" not found`);
@@ -380,13 +383,21 @@ export class UsersService {
       expiresAt,
     });
 
-    await this.mailProducer.addInvitationEmailJob({
-      email,
-      invitationLink,
-      roleName: role.name,
-      invitedByName: inviter.fullName || inviter.email,
-      expiresAt,
-    });
+    this.logger.log(`Invitation created ${invitation.id} for ${email}`);
+
+    try {
+      await this.mailProducer.addInvitationEmailJob({
+        email,
+        invitationLink,
+        roleName: role.name,
+        invitedByName: inviter.fullName || inviter.email,
+        expiresAt,
+      });
+      this.logger.log(`Queued invitation email job for ${email}`);
+    } catch (e) {
+      const msg = e instanceof Error ? e.message : String(e);
+      this.logger.error(`Failed to queue invitation email for ${email}: ${msg}`);
+    }
 
     void this.logAudit({
       actorUserId: invitedBy,
