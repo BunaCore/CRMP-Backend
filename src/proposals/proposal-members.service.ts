@@ -351,21 +351,30 @@ export class ProposalMembersService {
   }
 
   /**
-   * Get all members grouped by role
+   * Get all members, optionally filtered by role
    * Provides a comprehensive view of proposal membership
    *
    * @param proposalId Proposal ID
-   * @returns Object with members grouped by role: { [role]: Member[] }
+   * @param roles Optional array of roles to include (e.g. ['PI', 'MEMBER']).
+   *              When null or omitted, all roles are returned.
+   * @returns Flat array of proposal members with user details
    */
-  async getAllMembersGrouped(proposalId: string): Promise<any[]> {
+  async getAllMembersGrouped(
+    proposalId: string,
+    roles: string[] | null = null,
+  ): Promise<any[]> {
     // Verify proposal exists
     const proposal = await this.repository.findById(proposalId);
     if (!proposal) {
       throw new NotFoundException(`Proposal with ID "${proposalId}" not found`);
     }
 
-    // Fetch all members without role filter and return as flat array
-    // Includes: userId, role, user { id, fullName, email, department }
-    return this.repository.getMembersByRoles(proposalId);
+    // Pass role filter to repository; null means no filter (all roles returned)
+    const roleFilter =
+      roles && roles.length > 0
+        ? (roles as ProposalMemberRole[])
+        : undefined;
+
+    return this.repository.getMembersByRoles(proposalId, roleFilter);
   }
 }

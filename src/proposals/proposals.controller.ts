@@ -422,15 +422,27 @@ export class ProposalsController {
 
   /**
    * GET /proposals/:id/all-members
-   * Fetch all members grouped by role
+   * Fetch all members, optionally filtered by role
    * No permission check required (read-only)
+   *
+   * Query params:
+   * - roles?: string — Comma-separated role list to include (e.g. "PI,MEMBER")
+   *   If omitted, all roles are returned (backwards-compatible).
+   *
+   * Examples:
+   *   GET /proposals/:id/all-members              → all roles
+   *   GET /proposals/:id/all-members?roles=PI,MEMBER → only PI and MEMBER
    */
   @Get(':id/all-members')
   async getAllMembersGrouped(
     @Param('id', new ParseUUIDPipe()) proposalId: string,
     @CurrentUser() user: AuthenticatedUser,
+    @Query('roles') rolesParam?: string,
   ) {
-    return this.proposalMembersService.getAllMembersGrouped(proposalId);
+    const roles = rolesParam
+      ? rolesParam.split(',').map((r) => r.trim().toUpperCase())
+      : null; // null = return all (backwards-compatible)
+    return this.proposalMembersService.getAllMembersGrouped(proposalId, roles);
   }
 
   /**

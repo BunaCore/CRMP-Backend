@@ -71,7 +71,7 @@ export class AiService {
     let generatedText = '';
     const providerName = dto.aiMode === 'cloud' ? 'gemini' : 'ollama';
     const modelName =
-      dto.aiMode === 'cloud' ? 'gemini-flash-latest' : 'llama3.2:1b';
+      dto.aiMode === 'cloud' ? this.geminiService.modelName : 'llama3.2:1b';
 
     if (dto.aiMode === 'cloud') {
       generatedText = await this.geminiService.generate(
@@ -134,7 +134,7 @@ export class AiService {
       action: { type: 'none', from: null, to: null, content: null },
       meta: {
         provider: dto.aiMode === 'cloud' ? 'gemini' : 'ollama',
-        model: dto.aiMode === 'cloud' ? 'gemini-flash-latest' : 'llama3.2:1b',
+        model: dto.aiMode === 'cloud' ? this.geminiService.modelName : 'llama3.2:1b',
         aiMode: dto.aiMode as any,
       },
     };

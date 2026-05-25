@@ -7,14 +7,18 @@ export class GeminiService {
   private readonly logger = new Logger(GeminiService.name);
   private genAI: GoogleGenerativeAI;
   private model: GenerativeModel;
+  public readonly modelName: string;
 
   constructor(private configService: ConfigService) {
     const apiKey = this.configService.get<string>('GEMINI_API_KEY');
+    this.modelName = this.configService.get<string>('GEMINI_MODEL') || 'gemini-2.0-flash';
+    
     if (apiKey && apiKey !== 'your_key_here') {
       this.genAI = new GoogleGenerativeAI(apiKey);
       this.model = this.genAI.getGenerativeModel({
-        model: 'gemini-flash-latest',
+        model: this.modelName,
       });
+      this.logger.log(`Gemini Service initialized with model: ${this.modelName}`);
     } else {
       this.logger.warn(
         'GEMINI_API_KEY is not defined or is invalid in environment variables.',
@@ -37,7 +41,7 @@ export class GeminiService {
       // Use systemInstruction config for strict action behavior
       if (systemPrompt) {
         activeModel = this.genAI.getGenerativeModel({
-          model: 'gemini-flash-latest',
+          model: this.modelName,
           systemInstruction: systemPrompt,
         });
       }

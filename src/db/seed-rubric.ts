@@ -1,6 +1,7 @@
 import 'dotenv/config';
 import { drizzle } from 'drizzle-orm/node-postgres';
 import { Pool } from 'pg';
+import { sql } from 'drizzle-orm';
 import * as schema from './schema';
 
 async function seedRubric() {
@@ -17,6 +18,16 @@ async function seedRubric() {
   const db = drizzle(pool, { schema });
 
   try {
+    // ── Scoring Matrix (total = 100 pts) ────────────────────────────────────
+    // #  Name               Phase     Type        Max   Individual?
+    // 1  Advisor            PROPOSAL  continuous   20   false
+    // 2  Proposal Defence   PROPOSAL  continuous   15   false
+    // 3  Documentation      PROJECT   continuous   20   false
+    // 4  Defence Individual PROJECT   continuous   15   true
+    // 5  Defence Group      PROJECT   final        30   false
+    //                                           ────
+    //                                     TOTAL 100
+    // ────────────────────────────────────────────────────────────────────────
     const rubrics = [
       {
         id: '2897fb5d-dfd5-49e9-bfb0-11b2757199a6',
@@ -36,7 +47,7 @@ async function seedRubric() {
       },
       {
         id: '82c53578-0210-4133-9b25-f627f6ae2252',
-        name: 'Advisor',
+        name: 'Documentation',          // ← was incorrectly named 'Advisor'
         phase: 'PROJECT' as const,
         type: 'continuous' as const,
         maxPoints: '20.00',
@@ -60,7 +71,20 @@ async function seedRubric() {
       },
     ];
 
-    await db.insert(schema.evaluationRubrics).values(rubrics);
+    await db
+      .insert(schema.evaluationRubrics)
+      .values(rubrics)
+      .onConflictDoUpdate({
+        target: schema.evaluationRubrics.id, // conflict on primary key
+        set: {
+          name: sql`excluded.name`,
+          phase: sql`excluded.phase`,
+          type: sql`excluded.type`,
+          maxPoints: sql`excluded.max_points`,
+          isIndividual: sql`excluded.is_individual`,
+        },
+      });
+
 
     console.log('✅ Evaluation Rubric Seeded Successfully!');
     console.log(rubrics);

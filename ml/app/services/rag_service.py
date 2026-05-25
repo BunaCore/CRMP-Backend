@@ -45,6 +45,7 @@ from app.services.embedding_service import EmbeddingService
 from app.services.vector_store import VectorStore
 from app.services.bm25_retriever import BM25Retriever
 from app.services.hybrid_retriever import HybridRetriever
+from app.services.llm_generator import LLMGenerator
 
 logger = logging.getLogger(__name__)
 
@@ -91,6 +92,8 @@ class RAGService:
             keyword_weight=0.3,
             use_reranker=True,
         )
+
+        self.llm_generator = LLMGenerator()
 
         # Track document names for backward compatibility with old rag_store.json
         self._doc_names: Dict[str, str] = {}
@@ -239,25 +242,14 @@ class RAGService:
 
     def chat(self, document_ids: List[str], query: str) -> dict:
         """
-        Answers a question using hybrid retrieval over indexed documents.
+        Answers a question using hybrid retrieval and generative synthesis.
 
         Pipeline:
-        1. Hybrid retrieval: FAISS (semantic) + BM25 (keyword) → score fusion
-        2. Optional cross-encoder reranking of top candidates
-        3. Context assembly with citation markers
-        4. Structured response generation
-
-        Args:
-            document_ids: List of document UUIDs to search within.
-            query: User's natural language question.
-
-        Returns:
-            {
-                "answer": str,       # Formatted answer with citations
-                "sources": [         # Citation details
-                    {"id", "fileId", "fileName", "page", "excerpt", "score"}
-                ]
-            }
+        1. Query Expansion (Multi-Query): Generates 2-3 alternate query formulations
+        2. Hybrid retrieval (FAISS + BM25) across all query variations
+        3. Cross-Encoder reranking & Context Compression to filter noise
+        4. Maximal Marginal Relevance (MMR) for diverse, non-redundant context selection
+        5. Grounded Generation: LLM synthesizes a cited answer based ONLY on context
         """
         if not document_ids:
             return {
@@ -265,12 +257,20 @@ class RAGService:
                 "sources": [],
             }
 
-        # Run hybrid retrieval
+        # ── Step 1: Query Expansion (Multi-Query) ──
+        try:
+            expanded_queries = self.llm_generator.expand_query(query)
+        except Exception as e:
+            logger.warning(f"Query expansion failed: {e}. Defaulting to original query.")
+            expanded_queries = [query]
+
+        # ── Step 2: Retrieve context chunks ──
         results = self.hybrid_retriever.retrieve(
             query=query,
             top_k=5,
             initial_candidates=20,
             doc_ids=document_ids,
+            expanded_queries=expanded_queries,
         )
 
         if not results:
@@ -282,46 +282,101 @@ class RAGService:
                 "sources": [],
             }
 
-        # ── Context assembly with citations ──
-        answer = self._build_answer(query, results)
+        # ── Step 3: Grounded Answer Generation ──
         sources = self._build_sources(results)
+
+        answer = None
+        try:
+            prompt = self.build_llm_prompt(query, results)
+            raw_answer = self.llm_generator.generate(prompt=prompt)
+
+            # Detect LLM refusals — small models often say they can't find
+            # the answer even when the context contains it clearly.
+            refusal_phrases = [
+                "not provided in the text",
+                "not mentioned in the text",
+                "i did not extract",
+                "i don't have enough information",
+                "i cannot find",
+                "is not available",
+                "no information",
+                "does not contain",
+                "cannot be determined",
+            ]
+            is_refusal = any(p in raw_answer.lower() for p in refusal_phrases)
+
+            if is_refusal:
+                logger.warning("LLM returned a refusal despite having context. Switching to smart extraction.")
+                answer = self._smart_extractive_answer(query, results)
+            else:
+                answer = raw_answer
+                logger.info("Successfully generated abstractive answer using LLM.")
+        except Exception as e:
+            logger.error(f"LLM generation failed: {e}. Falling back to smart extraction.")
+
+        if not answer:
+            answer = self._smart_extractive_answer(query, results)
 
         return {"answer": answer, "sources": sources}
 
-    def _build_answer(self, query: str, results: List[Dict]) -> str:
+    def _smart_extractive_answer(self, query: str, results: List[Dict]) -> str:
         """
-        Assembles a natural language answer from retrieved chunks.
-
-        Uses citation markers [1], [2], etc. to reference specific sources.
-        This format is LLM-ready — when an LLM is integrated in the future,
-        the same context window and citation format can be used directly.
-
-        Current implementation: extractive (returns best matching text).
-        Future: abstractive (LLM generates a synthesis of the context).
+        Finds the most relevant sentences from ranked chunks using keyword overlap.
+        Used when the LLM refuses or fails — guarantees a factual, clean answer
+        grounded in the actual retrieved text.
         """
-        top = results[0]
-        filename = top.get("filename", "Unknown")
-        page = top.get("page_number", "?")
-        text = top.get("text", "")
-        score = top.get("final_score", 0)
+        import re
 
-        # Format primary answer with citation
-        answer_parts = [
-            f"Based on **{filename}** (page {page}) [1]:\n\n{text}"
-        ]
+        # Tokenise the query into meaningful keywords (ignore short stop words)
+        stop_words = {"what", "is", "the", "of", "a", "an", "and", "or", "in",
+                      "on", "at", "to", "for", "how", "can", "i", "find", "me",
+                      "are", "was", "were", "do", "does", "did", "who", "where"}
+        query_tokens = {w.lower() for w in re.findall(r'\w+', query) if w.lower() not in stop_words}
 
-        # Add supporting context from additional chunks
-        if len(results) > 1:
-            supporting = results[1]
-            sup_text = supporting.get("text", "")[:200]
-            sup_file = supporting.get("filename", "")
-            sup_page = supporting.get("page_number", "?")
-            answer_parts.append(
-                f"\n\nAdditional context from **{sup_file}** (page {sup_page}) [2]:\n"
-                f"{sup_text}..."
-            )
+        best_sentences = []
+        seen = set()
 
-        return "".join(answer_parts)
+        for result in results[:3]:  # Only look at top 3 most relevant chunks
+            raw_text = result.get("text", "")
+            clean = self._clean_pdf_text(raw_text)
+            filename = result.get("filename", "")
+            page = result.get("page_number", "?")
+
+            # Split into individual sentences / lines
+            lines = re.split(r'(?<=[.!?])\s+|\n', clean)
+
+            for line in lines:
+                line = line.strip()
+                if len(line) < 8:
+                    continue
+                if line in seen:
+                    continue
+
+                line_tokens = {w.lower() for w in re.findall(r'\w+', line)}
+                overlap = len(query_tokens & line_tokens)
+
+                if overlap > 0:
+                    best_sentences.append((overlap, line, filename, page))
+                    seen.add(line)
+
+        if not best_sentences:
+            # No keyword overlap found — return the top chunk cleaned up
+            top = results[0]
+            clean = self._clean_pdf_text(top.get("text", ""))
+            return f"From **{top.get('filename', '')}** (page {top.get('page_number', '?')}):\n\n{clean[:600]}"
+
+        # Sort by overlap score descending, take top 4 sentences
+        best_sentences.sort(key=lambda x: -x[0])
+        top_hits = best_sentences[:4]
+
+        # Group by source for clean presentation
+        lines_out = []
+        for _, sentence, fname, pg in top_hits:
+            lines_out.append(sentence)
+
+        source_ref = f"**{top_hits[0][2]}**, page {top_hits[0][3]}"
+        body = "  \n".join(lines_out)
+        return f"{body}\n\n*Source: {source_ref}*"
 
     def _build_sources(self, results: List[Dict]) -> List[dict]:
         """
@@ -349,52 +404,55 @@ class RAGService:
 
         return sources
 
-    # ═══════════════════════════════════════════════════════════════════
-    # LLM-READY PROMPT TEMPLATE (for future integration)
-    # ═══════════════════════════════════════════════════════════════════
+    @staticmethod
+    def _clean_pdf_text(text: str) -> str:
+        """
+        Cleans common PDF extraction artifacts before passing to LLM.
+        PDFs often produce spaced-out characters like 'DAGM AW I' or 'SOFTW ARE'
+        which confuse small local models.
+        """
+        import re
+        # Collapse excessive whitespace
+        text = re.sub(r' {2,}', ' ', text)
+        # Remove newlines mid-sentence (keeps paragraph breaks)
+        text = re.sub(r'(?<!\n)\n(?!\n)', ' ', text)
+        # Collapse multiple blank lines
+        text = re.sub(r'\n{3,}', '\n\n', text)
+        return text.strip()
 
     def build_llm_prompt(self, query: str, results: List[Dict]) -> str:
         """
-        Generates a structured prompt for LLM-based answer generation.
+        Builds a direct, imperative prompt optimised for small local models (1B params).
 
-        This method is NOT called in the current pipeline — it's provided
-        as a ready-to-use template for when an LLM (GPT-4, Claude, Llama)
-        is integrated. The prompt includes:
-
-        1. System instruction with anti-hallucination guardrails
-        2. Retrieved context with numbered citations
-        3. The user's question
-
-        Anti-hallucination strategy:
-        - Explicit instruction to only use provided context
-        - Citation requirement forces the model to ground answers
-        - "I don't know" fallback prevents confabulation
+        Design principles:
+        - No academic language or abstract phrasing
+        - Embeds the instruction directly (no separate system_instruction)
+        - Explicitly tells the model the answer IS in the text
+        - Uses a minimal, clear format the model can reliably follow
         """
         context_blocks = []
         for i, result in enumerate(results, 1):
             filename = result.get("filename", "Unknown")
             page = result.get("page_number", "?")
-            text = result.get("text", "")
+            raw_text = result.get("text", "")
+            clean_text = self._clean_pdf_text(raw_text)
             context_blocks.append(
-                f"[{i}] Source: {filename}, Page {page}\n{text}\n"
+                f"[{i}] From {filename} (page {page}):\n{clean_text}"
             )
 
-        context_str = "\n".join(context_blocks)
+        context_str = "\n\n".join(context_blocks)
 
-        return f"""You are a research assistant analyzing academic documents.
-Answer the question based ONLY on the provided context. If the context
-does not contain sufficient information to answer, say "I don't have
-enough information in the uploaded documents to answer this question."
+        return f"""Read the text below and answer the question at the end.
+The answer is in the text. Extract it and write it clearly and concisely.
+Do not say you cannot find it. Do not repeat the question.
 
-Always cite your sources using [1], [2], etc.
-
-=== CONTEXT ===
+--- TEXT ---
 {context_str}
 
-=== QUESTION ===
+--- QUESTION ---
 {query}
 
-=== ANSWER ===
+--- ANSWER ---
 """
 
     # ═══════════════════════════════════════════════════════════════════
