@@ -28,18 +28,7 @@ type ProposalRoutingInput = {
   degreeLevel: string | null;
 };
 
-/**
- * WorkflowService orchestrates proposal submission, approval steps, and status transitions.
- * Manages approval chains with centralized role validation and deterministic step advancement.
- *
- * Status Flow:
- *   Draft → Under_Review (on submit)
- *   Under_Review → Approved (on final step acceptance)
- *   Under_Review → Rejected (on step rejection)
- *   Under_Review → Needs_Revision (on revision request)
- *   Needs_Revision → Under_Review (on resubmit)
- *   Rejected → Under_Review (on resubmit)
- */
+
 @Injectable()
 export class WorkflowService {
   private readonly logger = new Logger(WorkflowService.name);
