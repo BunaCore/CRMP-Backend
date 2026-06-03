@@ -10,7 +10,7 @@ def get_database_url() -> str:
     if db_url:
         return db_url
 
-    # 2. Check parent directory's .env file
+    # 2. Check parent directory's .env file 
     env_path = Path(__file__).resolve().parents[3] / ".env"
     if env_path.exists():
         with open(env_path, "r", encoding="utf-8") as f:
